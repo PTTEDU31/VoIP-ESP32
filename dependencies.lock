@@ -1,0 +1,32 @@
+dependencies:
+  espressif/asio:
+    component_hash: a232b8bbf8c887ee6bc39c079587a2fca5f135acacafda232542c16ee23513c1
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.28.2
+  espressif/sock_utils:
+    component_hash: b2e5cafc60dfefd05720ababb9fca0dfe2830fb9d71f97e5336de36a84c591c9
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 0.2.2
+  idf:
+    source:
+      type: idf
+    version: 5.3.1
+direct_dependencies:
+- espressif/asio
+- espressif/sock_utils
+- idf
+manifest_hash: 4eb58af3374bcc2a34c59d783e578943f6c689ac3dacd94c1b5a81aab3974a48
+target: esp32s3
+version: 2.0.0

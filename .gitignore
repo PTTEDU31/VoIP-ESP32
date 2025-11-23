@@ -1,0 +1,5 @@
+build/
+sdkconfig
+sdkconfig.old
+.clangd
+/managed_components
