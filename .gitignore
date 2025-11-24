@@ -1,5 +1,7 @@
 build/
 sdkconfig
 sdkconfig.old
-.clangd
+/.vscode
 /managed_components
+/components
+.clangd
