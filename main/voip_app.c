@@ -7,23 +7,19 @@
    CONDITIONS OF ANY KIND, either express or implied.
 */
 
-// #include <cstddef>
-#include <string.h>
-#include "esp_system.h"
-#include "esp_wifi.h"
 #include "esp_log.h"
-#include "esp_wifi_types_generic.h"
+#include "esp_wifi.h"
+#include "esp_event.h"
 #include "nvs_flash.h"
-#include "audio_mem.h"
-#include "esp_peripherals.h"
-#include "input_key_service.h"
-#include "wifi_service.h"
-#include "smart_config.h"
-// #include "sip_service.h"
-#include "audio_sys.h"
-#include "algorithm_stream.h"
-#include "audio_idf_version.h"
+#include "freertos/task.h"
+#include "freertos/event_groups.h"
 #include "sip_basic.h"
+
+#if (ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(4, 1, 0))
+#include "esp_netif.h"
+#else
+#include "tcpip_adapter.h"
+#endif
 
 #if (ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(4, 1, 0))
 #include "esp_netif.h"
@@ -39,89 +35,97 @@ static const char *TAG = "VoIP_EXAMPLE";
 #define SIP_URI  "udp://194767_bientest:Canada0826Dec%23eRe@toronto10.voip.ms:5060"
 
 static esp_rtc_handle_t esp_sip;
-static bool is_smart_config;
+static EventGroupHandle_t wifi_event_group;
+const int WIFI_CONNECTED_BIT = BIT0;
 
-static esp_err_t wifi_service_cb(periph_service_handle_t handle, periph_service_event_t *evt, void *ctx)
+static void wifi_event_handler(void* arg, esp_event_base_t event_base,
+                              int32_t event_id, void* event_data)
 {
-    ESP_LOGD(TAG, "event type:%d,source:%p, data:%p,len:%d,ctx:%p",
-             evt->type, evt->source, evt->data, evt->len, ctx);
-    if (evt->type == WIFI_SERV_EVENT_CONNECTED) {
-        ESP_LOGI(TAG, "PERIPH_WIFI_CONNECTED [%d]", __LINE__);
-        is_smart_config = false;
+    if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
+        esp_wifi_connect();
+    } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
+        ESP_LOGI(TAG, "WiFi disconnected, retrying...");
+        esp_wifi_connect();
+    } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
+        ip_event_got_ip_t* event = (ip_event_got_ip_t*) event_data;
+        ESP_LOGI(TAG, "Got IP: " IPSTR, IP2STR(&event->ip_info.ip));
+        xEventGroupSetBits(wifi_event_group, WIFI_CONNECTED_BIT);
+        
+        // Start SIP service after getting IP
         ESP_LOGI(TAG, "[ 5 ] Create SIP Service");
-        // esp_sip = sip_service_start(NULL, SIP_URI);
-        sip_basic_start(SIP_URI);
-
-          // CALL TEST SAU 3 GIÂY
-        vTaskDelay(3000 / portTICK_PERIOD_MS);
-        sip_basic_call(esp_sip, "5005");    // gọi extension 5005 trên voip.ms
-
-    } else if (evt->type == WIFI_SERV_EVENT_DISCONNECTED) {
-        ESP_LOGI(TAG, "PERIPH_WIFI_DISCONNECTED [%d]", __LINE__);
-        if (is_smart_config == false) {
-            // audio_player_int_tone_play(tone_uri[TONE_TYPE_PLEASE_SETTING_WIFI]);
+        esp_sip = sip_basic_start(SIP_URI);
+        
+        if (esp_sip) {
+            // CALL TEST SAU 3 GIÂY
+            vTaskDelay(3000 / portTICK_PERIOD_MS);
+            sip_basic_call(esp_sip, "5005");    // gọi extension 5005 trên voip.ms
+        } else {
+            ESP_LOGE(TAG, "Failed to start SIP service");
         }
-    } else if (evt->type == WIFI_SERV_EVENT_SETTING_TIMEOUT) {
-        ESP_LOGW(TAG, "WIFI_SERV_EVENT_SETTING_TIMEOUT [%d]", __LINE__);
-        // audio_player_int_tone_play(tone_uri[TONE_TYPE_PLEASE_SETTING_WIFI]);
-        is_smart_config = false;
     }
-
-    return ESP_OK;
 }
 
-periph_service_handle_t setup_wifi()
+esp_err_t setup_wifi(void)
 {
-    int reg_idx = 0;
-    wifi_service_config_t cfg = WIFI_SERVICE_DEFAULT_CONFIG();
-    cfg.evt_cb = wifi_service_cb;
-    cfg.setting_timeout_s = 300;
-    cfg.max_retry_time = 2;
-    periph_service_handle_t wifi_serv = wifi_service_create(&cfg);
+    ESP_LOGI(TAG, "Setting up WiFi...");
+    
+    wifi_event_group = xEventGroupCreate();
+    
+#if (ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(4, 1, 0))
+    ESP_ERROR_CHECK(esp_netif_init());
+    ESP_ERROR_CHECK(esp_event_loop_create_default());
+    esp_netif_create_default_wifi_sta();
+#else
+    tcpip_adapter_init();
+    ESP_ERROR_CHECK(esp_event_loop_create_default());
+#endif
 
-    smart_config_info_t info = SMART_CONFIG_INFO_DEFAULT();
-    esp_wifi_setting_handle_t h = smart_config_create(&info);
-    esp_wifi_setting_register_notify_handle(h, (void *)wifi_serv);
-    wifi_service_register_setting_handle(wifi_serv, h, &reg_idx);
+    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
+    ESP_ERROR_CHECK(esp_wifi_init(&cfg));
 
-    wifi_config_t sta_cfg = {0};
-    strncpy((char *)&sta_cfg.sta.ssid, WIFI_SSID, sizeof(sta_cfg.sta.ssid));
-    strncpy((char *)&sta_cfg.sta.password, WIFI_PWD, sizeof(sta_cfg.sta.password));
-    wifi_service_set_sta_info(wifi_serv, &sta_cfg);
-    wifi_service_connect(wifi_serv);
+    ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &wifi_event_handler, NULL));
+    ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &wifi_event_handler, NULL));
 
-    return wifi_serv;
+    wifi_config_t wifi_config = {
+        .sta = {
+            .ssid = WIFI_SSID,
+            .password = WIFI_PWD,
+        },
+    };
+
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+    ESP_ERROR_CHECK(esp_wifi_set_config(ESP_IF_WIFI_STA, &wifi_config));
+    ESP_ERROR_CHECK(esp_wifi_start());
+
+    ESP_LOGI(TAG, "WiFi setup complete. Connecting to %s...", WIFI_SSID);
+    
+    return ESP_OK;
 }
 
 void app_main()
 {
     esp_log_level_set("*", ESP_LOG_INFO);
-    esp_log_level_set("AUDIO_ELEMENT", ESP_LOG_ERROR);
-    AUDIO_MEM_SHOW(TAG);
 
     esp_err_t err = nvs_flash_init();
     if (err == ESP_ERR_NVS_NO_FREE_PAGES) {
-        // NVS partition was truncated and needs to be erased
-        // Retry nvs_flash_init
         ESP_ERROR_CHECK(nvs_flash_erase());
         err = nvs_flash_init();
     }
     ESP_ERROR_CHECK(err);
-#if (ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(4, 1, 0))
-    ESP_ERROR_CHECK(esp_netif_init());
-#else
-    tcpip_adapter_init();
-#endif
 
-    ESP_LOGI(TAG, "[1.0] Initialize peripherals management");
-    periph_service_handle_t wifi_serv = NULL;
+    ESP_LOGI(TAG, "[1.0] Initialize WiFi");
+    esp_err_t ret = setup_wifi();
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to setup WiFi: %s", esp_err_to_name(ret));
+        return;
+    }
 
-    ESP_LOGI(TAG, "[ 4 ] Create Wi-Fi service instance");
-    wifi_serv = setup_wifi();
+    // Wait for WiFi connection
+    xEventGroupWaitBits(wifi_event_group, WIFI_CONNECTED_BIT, false, true, portMAX_DELAY);
+    ESP_LOGI(TAG, "WiFi connected successfully");
 
     while (1) {
-        audio_sys_get_real_time_stats();
-        AUDIO_MEM_SHOW(TAG);
         vTaskDelay(15000 / portTICK_PERIOD_MS);
+        ESP_LOGI(TAG, "VoIP app running...");
     }
 }

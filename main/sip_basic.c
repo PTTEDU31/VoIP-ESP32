@@ -2,7 +2,14 @@
 #include "esp_log.h"
 #include "media_lib_netif.h"
 #include "media_lib_adapter.h"
+#include <stdbool.h>
 
+#ifndef true
+#define true 1
+#endif
+#ifndef false
+#define false 0
+#endif
 static const char *TAG = "SIP_BASIC";
 
 /* Lấy IP để SIP REGISTER */

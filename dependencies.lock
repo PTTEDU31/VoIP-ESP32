@@ -1,4 +1,14 @@
 dependencies:
+  espressif/asio:
+    component_hash: a232b8bbf8c887ee6bc39c079587a2fca5f135acacafda232542c16ee23513c1
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.28.2
   espressif/cmake_utilities:
     component_hash: 351350613ceafba240b761b4ea991e0f231ac7a9f59a9ee901f751bddc0bb18f
     dependencies:
@@ -9,6 +19,16 @@ dependencies:
       registry_url: https://components.espressif.com
       type: service
     version: 0.5.3
+  espressif/dl_fft:
+    component_hash: 7dadbd644c0d7ba4733cc3726ec4cff6edf27b043725e1115861dec1609a3d28
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 0.3.1
   espressif/esp-dsp:
     component_hash: 619639efc18cfa361a9e423739b9b0ffc14991effc6c027f955c2f2c3bf1754b
     dependencies:
@@ -63,6 +83,16 @@ dependencies:
       registry_url: https://components.espressif.com/
       type: service
     version: 1.65.0~1
+  espressif/sock_utils:
+    component_hash: b2e5cafc60dfefd05720ababb9fca0dfe2830fb9d71f97e5336de36a84c591c9
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 0.2.2
   espressif/zlib:
     component_hash: d901723af51f13fc8e5824f39f32239c847956e8fd951a05266588dc5cfbb9ae
     dependencies:
@@ -76,15 +106,18 @@ dependencies:
   idf:
     source:
       type: idf
-    version: 5.4.0
+    version: 5.5.1
 direct_dependencies:
+- espressif/asio
+- espressif/dl_fft
 - espressif/esp-dsp
 - espressif/esp_lcd_ili9341
 - espressif/esp_websocket_client
 - espressif/jsmn
 - espressif/nghttp
+- espressif/sock_utils
 - espressif/zlib
 - idf
-manifest_hash: 5483ba8cb0dcc6e56c436ba37fe27d03d46344477d80516818ef0845510b3961
+manifest_hash: 72656fa167281620ab3e79066bc70fe13360cda919d11a283ca5e2849f5cb05d
 target: esp32s3
 version: 2.0.0
