@@ -32,7 +32,9 @@ static const char *TAG = "VoIP_EXAMPLE";
 #define WIFI_SSID   CONFIG_WIFI_SSID
 #define WIFI_PWD    CONFIG_WIFI_PASSWORD
 // #define SIP_URI     CONFIG_SIP_URI
-#define SIP_URI  "udp://194767_bientest:Canada0826Dec%23eRe@toronto10.voip.ms:5060"
+// #define SIP_URI  "udp://194767_bientest:Canada0826Dec%23eRe@toronto10.voip.ms:5060"
+
+#define SIP_URI  "udp://1000:1234@192.168.141.14"
 
 static esp_rtc_handle_t esp_sip;
 static EventGroupHandle_t wifi_event_group;
