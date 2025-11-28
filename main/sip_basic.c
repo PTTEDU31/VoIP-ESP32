@@ -133,6 +133,8 @@ esp_rtc_handle_t sip_basic_start(const char *uri) {
       .keepalive = 30,
       .register_interval = 3600,
       .user_agent = "ESP32-SIP/2.0",
+      // .fixed_local_port = 42568,
+      // .p2p_mode  = true,
   };
 
   esp_rtc_handle_t h = esp_rtc_service_init(&cfg);

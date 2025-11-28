@@ -35,7 +35,9 @@ static const char *TAG = "VoIP_EXAMPLE";
 // #define SIP_URI     CONFIG_SIP_URI
 // #define SIP_URI  "udp://194767_bientest:Canada0826Dec%23eRe@toronto10.voip.ms:5060"
 
-#define SIP_URI  "udp://1000:1234@192.168.141.14"
+// #define SIP_URI  "udp://1000:1234@192.168.141.14"
+// #define SIP_URI  "udp://bientest:Nov2732%a@exact-a30c2ccd3196.sip.signalwire.com"
+#define SIP_URI  "udp://tung:12345678@thpt-nguyen-du-07d894c529ff.sip.signalwire.com"
 
 /* GPIO Buttons */
 #define GPIO_ANSWER         11  // Nghe máy
@@ -196,7 +198,7 @@ static void button_task(void *arg)
                     /* GPIO 12: Call 1003 */
                     if (g_sip_handle && !in_call) {
                         ESP_LOGI(TAG, "📞 Button: Call 1003");
-                        sip_basic_call(g_sip_handle, "1003");
+                        sip_basic_call(g_sip_handle, "123");
                         in_call = true;
                     }
                 }
