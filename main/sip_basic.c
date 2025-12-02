@@ -1,10 +1,11 @@
 #include "sip_basic.h"
+#include "audio_io.h"
 #include "esp_log.h"
 #include "media_lib_adapter.h"
 #include "media_lib_netif.h"
 #include <stdbool.h>
 #include <string.h>
-#include "audio_io.h"
+
 #ifndef true
 #define true 1
 #endif
@@ -20,44 +21,50 @@ static char *get_local_ip() {
   return media_lib_ipv4_ntoa(&info.ip);
 }
 
+static int send_audio_cb(unsigned char *data, int max_len, void *ctx) {
+  (void)ctx; // không dùng đến
 
-static int send_audio_cb(unsigned char *data, int max_len, void *ctx)
-{
-    (void)ctx;  // không dùng đến
+  // codec G711A → length = 160 bytes
+  int need = 160;
 
-    // codec G711A → length = 160 bytes
-    int need = 160;
+  if (max_len < need) {
+    ESP_LOGE("SIP", "TX buffer too small: %d (need %d)", max_len, need);
+    return 0;
+  }
 
-    if (max_len < need) {
-        ESP_LOGE("SIP", "TX buffer too small: %d (need %d)", max_len, need);
-        return 0;
-    }
+  ESP_LOGD("SIP", "send_audio_cb: requesting %d bytes from audio_io", need);
 
-    int bytes = audio_io_fill_g711(data, need);
+  int bytes = audio_io_fill_g711(data, need);
 
-    if (bytes != need) {
-        // Không đủ audio → gửi frame silent
-        memset(data, 0xD5, need);
-        ESP_LOGW("SIP", "TX underrun → sending silence frame");
-        return need;
-    }
-
+  if (bytes != need) {
+    // Không đủ audio → gửi frame silent
+    ESP_LOGW("SIP",
+             "TX underrun: got %d bytes (need %d) → sending silence frame",
+             bytes, need);
+    memset(data, 0xD5, need);
     return need;
+  }
+
+  // Log dữ liệu gửi đi (chỉ 8 bytes đầu để tránh spam)
+  ESP_LOGD(
+      "SIP",
+      "TX: sent %d bytes | data[0-7]: %02X %02X %02X %02X %02X %02X %02X %02X",
+      bytes, data[0], data[1], data[2], data[3], data[4], data[5], data[6],
+      data[7]);
+  return need;
 }
 
+static int receive_audio_cb(unsigned char *data, int len, void *ctx) {
+  (void)ctx;
 
-static int receive_audio_cb(unsigned char *data, int len, void *ctx)
-{
-    (void)ctx;
+  if (len == 6 && !strncasecmp((char *)data, "DTMF-", 5)) {
+    ESP_LOGI("SIP", "Receive DTMF: %d", data[5]);
+    return 0;
+  }
 
-    if (len == 6 && !strncasecmp((char *)data, "DTMF-", 5)) {
-        ESP_LOGI("SIP", "Receive DTMF: %d", data[5]);
-        return 0;
-    }
-
-    // len = 160 bytes g711
-    audio_io_play_g711(data, len);
-    return len;
+  // len = 160 bytes g711
+  audio_io_play_g711(data, len);
+  return len;
 }
 
 /* KHÔNG XỬ LÝ AUDIO */
@@ -105,6 +112,7 @@ static int rtc_event_handler(esp_rtc_event_t evt, void *ctx) {
     break;
 
   default:
+    ESP_LOGI(TAG, "Event: %d", evt);
     break;
   }
 
@@ -120,20 +128,21 @@ esp_rtc_handle_t sip_basic_start(const char *uri) {
       .receive_audio = receive_audio_cb,
   };
 
+  ESP_LOGI(TAG, "ip: %s", get_local_ip());
   esp_rtc_config_t cfg = {
       .ctx = NULL,
       .uri = uri,
       .local_addr = get_local_ip(),
-      .acodec_type = RTC_ACODEC_G711A, // bắt buộc có, dù không truyền audio
+      .acodec_type = RTC_ACODEC_G711A,
       .vcodec_info = NULL,
       .data_cb = &cb,
       .event_handler = rtc_event_handler,
       .use_public_addr = true,
-      .send_options = false,
+      .send_options = true,
       .keepalive = 30,
       .register_interval = 3600,
       .user_agent = "ESP32-SIP/2.0",
-      // .fixed_local_port = 42568,
+      // .fixed_local_port = 12578,
       // .p2p_mode  = true,
   };
 

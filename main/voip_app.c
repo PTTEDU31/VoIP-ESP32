@@ -33,14 +33,17 @@ static const char *TAG = "VoIP_EXAMPLE";
 #define WIFI_SSID   CONFIG_WIFI_SSID
 #define WIFI_PWD    CONFIG_WIFI_PASSWORD
 // #define SIP_URI     CONFIG_SIP_URI
-// #define SIP_URI  "udp://194767_bientest:Canada0826Dec%23eRe@toronto10.voip.ms:5060"
+// #define SIP_URI  "udp://194767_bientPest:Canada0826Dec%23eRe@toronto10.voip.ms:5060"
 
 // #define SIP_URI  "udp://1000:1234@192.168.141.14"
 // #define SIP_URI  "udp://bientest:Nov2732%a@exact-a30c2ccd3196.sip.signalwire.com"
-#define SIP_URI  "udp://tung:12345678@thpt-nguyen-du-07d894c529ff.sip.signalwire.com"
+// #define SIP_URI  "tcp://bientest:Nov2732%a@sip.linphone.org:5060"
+#define SIP_URI  "tcp://1005:1234@sip.myvpn.id.vn:5060"
+
 
 /* GPIO Buttons */
-#define GPIO_ANSWER         11  // Nghe máy
+#define GPIO_ANSWER_1       0   // Nghe máy (phím 0)
+#define GPIO_ANSWER_2       11  // Nghe máy (phím 11)
 #define GPIO_HANGUP         13  // Cúp máy
 #define GPIO_CALL_1003      12  // Gọi đến 1003
 
@@ -138,7 +141,7 @@ static void IRAM_ATTR gpio_isr_handler(void *arg)
 static void gpio_button_init(void)
 {
     gpio_config_t io_conf = {
-        .pin_bit_mask = (1ULL << GPIO_ANSWER) | (1ULL << GPIO_HANGUP) | (1ULL << GPIO_CALL_1003),
+        .pin_bit_mask = (1ULL << GPIO_ANSWER_1) | (1ULL << GPIO_ANSWER_2) | (1ULL << GPIO_HANGUP) | (1ULL << GPIO_CALL_1003),
         .mode = GPIO_MODE_INPUT,
         .pull_up_en = GPIO_PULLUP_ENABLE,
         .pull_down_en = GPIO_PULLDOWN_DISABLE,
@@ -153,12 +156,13 @@ static void gpio_button_init(void)
     gpio_install_isr_service(0);
     
     /* Gắn handler cho từng GPIO (IDF 5.x API) */
-    gpio_isr_handler_add(GPIO_ANSWER, gpio_isr_handler, (void *)GPIO_ANSWER);
+    gpio_isr_handler_add(GPIO_ANSWER_1, gpio_isr_handler, (void *)GPIO_ANSWER_1);
+    gpio_isr_handler_add(GPIO_ANSWER_2, gpio_isr_handler, (void *)GPIO_ANSWER_2);
     gpio_isr_handler_add(GPIO_HANGUP, gpio_isr_handler, (void *)GPIO_HANGUP);
     gpio_isr_handler_add(GPIO_CALL_1003, gpio_isr_handler, (void *)GPIO_CALL_1003);
     
-    ESP_LOGI(TAG, "GPIO interrupt: %d=Answer, %d=Hangup, %d=Call1003", 
-             GPIO_ANSWER, GPIO_HANGUP, GPIO_CALL_1003);
+    ESP_LOGI(TAG, "GPIO interrupt: %d/%d=Answer, %d=Hangup, %d=Call1003", 
+             GPIO_ANSWER_1, GPIO_ANSWER_2, GPIO_HANGUP, GPIO_CALL_1003);
 }
 
 /*************************************************************
@@ -178,10 +182,10 @@ static void button_task(void *arg)
             /* Kiểm tra lại trạng thái (phải vẫn LOW) */
             if (gpio_get_level(gpio_num) == 0) {
                 
-                if (gpio_num == GPIO_ANSWER) {
-                    /* GPIO 11: Answer */
+                if (gpio_num == GPIO_ANSWER_1 || gpio_num == GPIO_ANSWER_2) {
+                    /* GPIO 0 hoặc 11: Answer */
                     if (g_sip_handle && !in_call) {
-                        ESP_LOGI(TAG, "🟢 Button: Answer");
+                        ESP_LOGI(TAG, "🟢 Button: Answer (GPIO %lu)", gpio_num);
                         sip_basic_answer(g_sip_handle);
                         in_call = true;
                     }
@@ -197,8 +201,8 @@ static void button_task(void *arg)
                 else if (gpio_num == GPIO_CALL_1003) {
                     /* GPIO 12: Call 1003 */
                     if (g_sip_handle && !in_call) {
-                        ESP_LOGI(TAG, "📞 Button: Call 1003");
-                        sip_basic_call(g_sip_handle, "123");
+                        ESP_LOGI(TAG, "📞 Button: Call jkorenzvit");
+                        sip_basic_call(g_sip_handle, "1006");
                         in_call = true;
                     }
                 }

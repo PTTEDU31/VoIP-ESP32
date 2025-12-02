@@ -1,8 +1,9 @@
 #pragma once
 
-#include <stdint.h>
-#include <stddef.h>
 #include "esp_err.h"
+#include <stddef.h>
+#include <stdint.h>
+
 
 #ifdef __cplusplus
 extern "C" {
@@ -15,12 +16,12 @@ extern "C" {
  */
 esp_err_t audio_io_init(void);
 
-/** 
+/**
  * Start audio tasks (speaker jitter buffer task)
  */
 esp_err_t audio_io_start(void);
 
-/** 
+/**
  * Stop audio tasks
  */
 esp_err_t audio_io_stop(void);
@@ -34,6 +35,15 @@ esp_err_t audio_io_stop(void);
  * @return        số byte G711A thực tế đã ghi
  */
 int audio_io_fill_g711(unsigned char *data, int max_len);
+
+/**
+ * Hàm được SIP gọi khi cần Opus để gửi lên mạng
+ *
+ * @param data    buffer để ghi Opus packet
+ * @param max_len kích thước buffer
+ * @return        số byte Opus thực tế đã ghi
+ */
+int audio_io_fill_opus(unsigned char *data, int max_len);
 
 /**
  * Hàm được SIP gọi khi nhận được G711A từ RTP
