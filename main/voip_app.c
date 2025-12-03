@@ -42,7 +42,7 @@ static const char *TAG = "VoIP_EXAMPLE";
 /* GPIO Buttons */
 #define GPIO_ANSWER         11  // Nghe máy
 #define GPIO_HANGUP         13  // Cúp máy
-#define GPIO_CALL_1003      12  // Gọi đến 1003
+#define GPIO_CALL_1005      12  // Gọi đến 1005
 
 static EventGroupHandle_t wifi_event_group;
 static const int WIFI_CONNECTED_BIT = BIT0;
@@ -197,8 +197,8 @@ static void button_task(void *arg)
                 else if (gpio_num == GPIO_CALL_1003) {
                     /* GPIO 12: Call 1003 */
                     if (g_sip_handle && !in_call) {
-                        ESP_LOGI(TAG, "📞 Button: Call 1003");
-                        sip_basic_call(g_sip_handle, "1003");
+                        ESP_LOGI(TAG, "📞 Button: Call 1005");
+                        sip_basic_call(g_sip_handle, "1005");
                         in_call = true;
                     }
                 }
