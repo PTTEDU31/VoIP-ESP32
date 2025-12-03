@@ -35,7 +35,9 @@ static const char *TAG = "VoIP_EXAMPLE";
 // #define SIP_URI     CONFIG_SIP_URI
 // #define SIP_URI  "udp://194767_bientest:Canada0826Dec%23eRe@toronto10.voip.ms:5060"
 
-#define SIP_URI  "udp://1000:1234@192.168.141.14"
+// #define SIP_URI  "udp://1000:1234@192.168.141.14"
+#define SIP_URI  "tcp://1009:1234@sip.myvpn.id.vn"
+
 
 /* GPIO Buttons */
 #define GPIO_ANSWER         11  // Nghe máy
