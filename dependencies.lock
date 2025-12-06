@@ -96,6 +96,6 @@ direct_dependencies:
 - espressif/nghttp
 - espressif/zlib
 - idf
-manifest_hash: 605867a36a74faa27f786965a7bac25f58a687168a51226a3933de989dfe756d
+manifest_hash: 1696eb1828cdf33de8dfbbc988027811a9e552233bfb9fcc4535ec30a309722c
 target: esp32s3
 version: 2.0.0

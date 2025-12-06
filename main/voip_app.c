@@ -30,13 +30,13 @@
 
 static const char *TAG = "VoIP_EXAMPLE";
 
-#define WIFI_SSID   CONFIG_WIFI_SSID
-#define WIFI_PWD    CONFIG_WIFI_PASSWORD
+#define WIFI_SSID   "DatNguyen"
+#define WIFI_PWD    "11111111"
 // #define SIP_URI     CONFIG_SIP_URI
 // #define SIP_URI  "udp://194767_bientest:Canada0826Dec%23eRe@toronto10.voip.ms:5060"
 
 // #define SIP_URI  "udp://1000:1234@192.168.141.14"
-#define SIP_URI  "tcp://1009:1234@sip.myvpn.id.vn"
+#define SIP_URI  "udp://1009:1234@sip.myvpn.id.vn"
 
 
 /* GPIO Buttons */
@@ -81,6 +81,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base,
 
         /*************** SIP INIT *****************/
         ESP_LOGI(TAG, "[4] Start SIP...");
+        ESP_LOGI(TAG, "SIP URI: %s", SIP_URI);
         g_sip_handle = sip_basic_start(SIP_URI);
 
         if (!g_sip_handle) {
@@ -111,8 +112,8 @@ static esp_err_t wifi_init(void)
 
     wifi_config_t wifi_config = {
         .sta = {
-            .ssid = CONFIG_WIFI_SSID,
-            .password = CONFIG_WIFI_PASSWORD,
+            .ssid = WIFI_SSID,
+            .password = WIFI_PWD,
         },
     };
 
@@ -138,7 +139,7 @@ static void IRAM_ATTR gpio_isr_handler(void *arg)
 static void gpio_button_init(void)
 {
     gpio_config_t io_conf = {
-        .pin_bit_mask = (1ULL << GPIO_ANSWER) | (1ULL << GPIO_HANGUP) | (1ULL << GPIO_CALL_1003),
+        .pin_bit_mask = (1ULL << GPIO_ANSWER) | (1ULL << GPIO_HANGUP) | (1ULL << GPIO_CALL_1005),
         .mode = GPIO_MODE_INPUT,
         .pull_up_en = GPIO_PULLUP_ENABLE,
         .pull_down_en = GPIO_PULLDOWN_DISABLE,
@@ -155,10 +156,10 @@ static void gpio_button_init(void)
     /* Gắn handler cho từng GPIO (IDF 5.x API) */
     gpio_isr_handler_add(GPIO_ANSWER, gpio_isr_handler, (void *)GPIO_ANSWER);
     gpio_isr_handler_add(GPIO_HANGUP, gpio_isr_handler, (void *)GPIO_HANGUP);
-    gpio_isr_handler_add(GPIO_CALL_1003, gpio_isr_handler, (void *)GPIO_CALL_1003);
+    gpio_isr_handler_add(GPIO_CALL_1005, gpio_isr_handler, (void *)GPIO_CALL_1005);
     
     ESP_LOGI(TAG, "GPIO interrupt: %d=Answer, %d=Hangup, %d=Call1003", 
-             GPIO_ANSWER, GPIO_HANGUP, GPIO_CALL_1003);
+             GPIO_ANSWER, GPIO_HANGUP, GPIO_CALL_1005);
 }
 
 /*************************************************************
@@ -180,26 +181,36 @@ static void button_task(void *arg)
                 
                 if (gpio_num == GPIO_ANSWER) {
                     /* GPIO 11: Answer */
-                    if (g_sip_handle && !in_call) {
-                        ESP_LOGI(TAG, "🟢 Button: Answer");
+                    if (g_sip_handle) {
+                        ESP_LOGI(TAG, "✅ Button: Answer");
+                        ESP_LOGI(TAG, "🔗 SIP Handle: %p", g_sip_handle);
                         sip_basic_answer(g_sip_handle);
                         in_call = true;
+                    } else {
+                        ESP_LOGW(TAG, "❌ Cannot answer: SIP not initialized");
                     }
                 }
                 else if (gpio_num == GPIO_HANGUP) {
                     /* GPIO 13: Hangup */
                     if (g_sip_handle && in_call) {
-                        ESP_LOGI(TAG, "🔴 Button: Hangup");
+                        ESP_LOGI(TAG, "❌ Button: Hangup");
+                        ESP_LOGI(TAG, "🔗 SIP Handle: %p", g_sip_handle);
                         sip_basic_hangup(g_sip_handle);
                         in_call = false;
+                    } else {
+                        ESP_LOGW(TAG, "❌ Cannot hangup: SIP=%p, in_call=%d", g_sip_handle, in_call);
                     }
                 }
-                else if (gpio_num == GPIO_CALL_1003) {
-                    /* GPIO 12: Call 1003 */
+                else if (gpio_num == GPIO_CALL_1005) {
+                    /* GPIO 12: Call 1005 */
                     if (g_sip_handle && !in_call) {
                         ESP_LOGI(TAG, "📞 Button: Call 1005");
+                        ESP_LOGI(TAG, "🔗 SIP Handle: %p", g_sip_handle);
+                        ESP_LOGI(TAG, "📤 Making call to 1005...");
                         sip_basic_call(g_sip_handle, "1005");
                         in_call = true;
+                    } else {
+                        ESP_LOGW(TAG, "❌ Cannot call: SIP=%p, in_call=%d", g_sip_handle, in_call);
                     }
                 }
             }
