@@ -12,12 +12,15 @@
 #include <math.h>
 #include <string.h>
 
+// ESP-ADF Resample Filter
+#include "filter_resample.h"
+
 static const char *TAG = "AUDIO_IO";
 
 /**************************************************************
  * AUDIO CONFIG
  **************************************************************/
-#define SAMPLE_RATE 8000
+#define SAMPLE_RATE 16000
 #define FRAME_MS 20
 #define PCM_SAMPLES (SAMPLE_RATE * FRAME_MS / 1000) // 160
 #define PCM_BYTES (PCM_SAMPLES * sizeof(int16_t))   // 320 bytes PCM16
@@ -113,16 +116,152 @@ static int16_t alaw2linear(uint8_t a) {
 }
 
 /**************************************************************
+ * RESAMPLE STATE & FUNCTIONS (ESP-ADF rsp_filter)
+ **************************************************************/
+
+// Resample handles
+static void *s_resample_mic_16k_to_8k_1 = NULL; // MIC resample 1
+static void *s_resample_mic_16k_to_8k_2 = NULL; // MIC resample 2
+static void *s_resample_spk_8k_to_16k = NULL;   // SPEAKER resample
+
+// Initialize resamplers
+static esp_err_t resample_init(void) {
+  // MIC Resample 1: 16kHz → 8kHz (downsample)
+  rsp_filter_cfg_t filter_cfg_1 = DEFAULT_RESAMPLE_FILTER_CONFIG();
+  filter_cfg_1.src_ch = 1;
+  filter_cfg_1.src_rate = 16000;
+  filter_cfg_1.dest_ch = 1;
+  filter_cfg_1.dest_rate = 8000;
+  filter_cfg_1.complexity = 0;
+  filter_cfg_1.stack_in_ext = true;
+  filter_cfg_1.max_indata_bytes =
+      1024; // 16kHz * 20ms * 2 bytes = 640, buffer 1024
+
+  s_resample_mic_16k_to_8k_1 = rsp_filter_init(&filter_cfg_1);
+  if (!s_resample_mic_16k_to_8k_1) {
+    ESP_LOGE(TAG, "Failed to create mic resample 1");
+    return ESP_FAIL;
+  }
+
+  // MIC Resample 2: 16kHz → 8kHz (downsample)
+  rsp_filter_cfg_t filter_cfg_2 = DEFAULT_RESAMPLE_FILTER_CONFIG();
+  filter_cfg_2.src_ch = 1;
+  filter_cfg_2.src_rate = 16000;
+  filter_cfg_2.dest_ch = 1;
+  filter_cfg_2.dest_rate = 8000;
+  filter_cfg_2.complexity = 0;
+  filter_cfg_2.stack_in_ext = true;
+  filter_cfg_2.max_indata_bytes = 1024;
+
+  s_resample_mic_16k_to_8k_2 = rsp_filter_init(&filter_cfg_2);
+  if (!s_resample_mic_16k_to_8k_2) {
+    ESP_LOGE(TAG, "Failed to create mic resample 2");
+    return ESP_FAIL;
+  }
+
+  // SPEAKER Resample: 8kHz → 16kHz (upsample)
+  rsp_filter_cfg_t filter_cfg_spk = DEFAULT_RESAMPLE_FILTER_CONFIG();
+  filter_cfg_spk.src_ch = 1;
+  filter_cfg_spk.src_rate = 8000;
+  filter_cfg_spk.dest_ch = 1;
+  filter_cfg_spk.dest_rate = 16000;
+  filter_cfg_spk.complexity = 0;
+  filter_cfg_spk.stack_in_ext = true;
+  filter_cfg_spk.max_indata_bytes =
+      512; // 8kHz * 20ms * 2 bytes = 320, buffer 512
+
+  s_resample_spk_8k_to_16k = rsp_filter_init(&filter_cfg_spk);
+  if (!s_resample_spk_8k_to_16k) {
+    ESP_LOGE(TAG, "Failed to create speaker resample");
+    return ESP_FAIL;
+  }
+
+  ESP_LOGI(TAG, "Resamplers initialized (16k→8k x2, 8k→16k x1)");
+  return ESP_OK;
+}
+
+// Cleanup resamplers
+static void resample_cleanup(void) {
+  if (s_resample_mic_16k_to_8k_1) {
+    rsp_filter_destroy(s_resample_mic_16k_to_8k_1);
+    s_resample_mic_16k_to_8k_1 = NULL;
+  }
+  if (s_resample_mic_16k_to_8k_2) {
+    rsp_filter_destroy(s_resample_mic_16k_to_8k_2);
+    s_resample_mic_16k_to_8k_2 = NULL;
+  }
+  if (s_resample_spk_8k_to_16k) {
+    rsp_filter_destroy(s_resample_spk_8k_to_16k);
+    s_resample_spk_8k_to_16k = NULL;
+  }
+}
+
+// MIC: Resample 16kHz → 8kHz (using resample 1)
+static int resample_mic_16k_to_8k_1(const int16_t *in, int in_samples,
+                                    int16_t *out, int out_max_samples) {
+  if (!s_resample_mic_16k_to_8k_1)
+    return 0;
+
+  int in_bytes = in_samples * sizeof(int16_t);
+  int out_bytes = out_max_samples * sizeof(int16_t);
+
+  int ret = rsp_filter_process(s_resample_mic_16k_to_8k_1, (unsigned char *)in,
+                               in_bytes, (unsigned char *)out, &out_bytes);
+
+  if (ret != 0) {
+    ESP_LOGE(TAG, "Mic resample 1 failed: %d", ret);
+    return 0;
+  }
+
+  return out_bytes / sizeof(int16_t);
+}
+
+// MIC: Resample 16kHz → 8kHz (using resample 2)
+static int resample_mic_16k_to_8k_2(const int16_t *in, int in_samples,
+                                    int16_t *out, int out_max_samples) {
+  if (!s_resample_mic_16k_to_8k_2)
+    return 0;
+
+  int in_bytes = in_samples * sizeof(int16_t);
+  int out_bytes = out_max_samples * sizeof(int16_t);
+
+  int ret = rsp_filter_process(s_resample_mic_16k_to_8k_2, (unsigned char *)in,
+                               in_bytes, (unsigned char *)out, &out_bytes);
+
+  if (ret != 0) {
+    ESP_LOGE(TAG, "Mic resample 2 failed: %d", ret);
+    return 0;
+  }
+
+  return out_bytes / sizeof(int16_t);
+}
+
+// SPEAKER: Resample 8kHz → 16kHz
+static int resample_spk_8k_to_16k(const int16_t *in, int in_samples,
+                                  int16_t *out, int out_max_samples) {
+  if (!s_resample_spk_8k_to_16k)
+    return 0;
+
+  int in_bytes = in_samples * sizeof(int16_t);
+  int out_bytes = out_max_samples * sizeof(int16_t);
+
+  int ret = rsp_filter_process(s_resample_spk_8k_to_16k, (unsigned char *)in,
+                               in_bytes, (unsigned char *)out, &out_bytes);
+
+  if (ret != 0) {
+    ESP_LOGE(TAG, "Speaker resample failed: %d", ret);
+    return 0;
+  }
+
+  return out_bytes / sizeof(int16_t);
+}
+
+/**************************************************************
  * FILTER STATE
  **************************************************************/
-static float s_dc_offset = 0.0f;
-static float s_agc_gain = 1.0f;
-
-#define AGC_MIN 0.2f
-#define AGC_MAX 4.0f
-
-#define MIC_PRE_GAIN 10.0f // Natural Voice pre-gain
-static float s_spk_volume = 0.3f;
+// Filter state moved to MicProcessor (ESP-ADF Pipeline)
+#define MIC_PRE_GAIN 1.0f // ALC handles gain now
+static float s_spk_volume = 1.0f;
 
 /**************************************************************
  * TX PATH: PDM → PCM → FILTER → AGC → G.711A
@@ -143,109 +282,21 @@ int audio_io_fill_g711(unsigned char *data, int max_len) {
   }
 
   /*************************************************
-   * 1) DC FILTER – smoothing tự nhiên
-   *************************************************/
-  float frame_dc = 0.0f;
-  for (int i = 0; i < PCM_SAMPLES; i++)
-    frame_dc += pcm[i];
-  frame_dc /= PCM_SAMPLES;
-
-  s_dc_offset = s_dc_offset * 0.98f + frame_dc * 0.02f;
-
-  for (int i = 0; i < PCM_SAMPLES; i++) {
-    pcm[i] -= (int16_t)s_dc_offset;
-  }
-
-  /*************************************************
-   * 2) HIGH-PASS FILTER – Natural Voice (ấm, rõ)
-   *    alpha = 0.97 → lọc nhẹ, âm thoáng
-   *************************************************/
-  static float prev_in = 0.0f, prev_out = 0.0f;
-  float alpha = 0.95f;
-  for (int i = 0; i < PCM_SAMPLES; i++) {
-    float in = pcm[i];
-    float out = alpha * (prev_out + in - prev_in);
-    prev_in = in;
-    prev_out = out;
-    pcm[i] = (int16_t)out;
-  }
-
-  /*************************************************
-   * 2.5) LOW-PASS FILTER – Giảm tiếng rè (hiss)
-   *      lp_alpha thấp (0.3-0.5) = lọc mạnh, tiếng ấm hơn
-   *************************************************/
-  static float lp_prev = 0.0f;
-  float lp_alpha = 0.45f;
-  for (int i = 0; i < PCM_SAMPLES; i++) {
-    float in = pcm[i];
-    float out = lp_prev + lp_alpha * (in - lp_prev);
-    lp_prev = out;
-    pcm[i] = (int16_t)out;
-  }
-
-  /*************************************************
-   * 3) PEAK DETECT
-   *************************************************/
-  float peak = 0.0f;
-  for (int i = 0; i < PCM_SAMPLES; i++) {
-    float v = fabsf((float)pcm[i]);
-    if (v > peak)
-      peak = v;
-  }
-
-  /*************************************************
-   * 4) AGC – phiên bản mượt (Natural Voice)
-   *************************************************/
-  float target = 4200.0f;
-
-  if (peak < target * 0.7f) {
-    s_agc_gain += 0.005f;
-  } else if (peak > target * 1.3f) {
-    s_agc_gain -= 0.003f;
-  }
-
-  if (s_agc_gain < AGC_MIN)
-    s_agc_gain = AGC_MIN;
-  if (s_agc_gain > AGC_MAX)
-    s_agc_gain = AGC_MAX;
-
-  for (int i = 0; i < PCM_SAMPLES; i++) {
-    float x = pcm[i] * s_agc_gain;
-    if (x > 32767)
-      x = 32767;
-    if (x < -32768)
-      x = -32768;
-    pcm[i] = (int16_t)x;
-  }
-
-  /*************************************************
-   * 5) SMART NOISE GATE (không cắt tiếng đầu câu)
-   *************************************************/
-  float gate_th = 150.0f; // Tăng ngưỡng để cắt rè tốt hơn
-
-  if (peak < gate_th) {
-    // smooth noise - giảm cực mạnh khi không có tiếng nói
-    for (int i = 0; i < PCM_SAMPLES; i++) {
-      pcm[i] *= 0.05f;
-    }
-
-  } else {
-    // boost mở đầu câu
-    for (int i = 0; i < PCM_SAMPLES; i++) {
-      pcm[i] *= 1.15f;
-    }
-  }
-
-  /*************************************************
-   * 6) Encode G.711A + pre-gain
+   * 6) Encode G.711A (MicProcessor already applied EQ & ALC)
    *************************************************/
   for (int i = 0; i < PCM_SAMPLES; i++) {
-    float x = pcm[i] * MIC_PRE_GAIN;
-    if (x > 32767)
-      x = 32767;
-    if (x < -32768)
-      x = -32768;
-    data[i] = linear2alaw((int16_t)x);
+    // Optional: Soft clipper or just clamp
+    int32_t val = (int32_t)pcm[i];
+
+    // Apply optional makeup gain if needed (though ALC should handle it)
+    // val = (int32_t)(val * MIC_PRE_GAIN);
+
+    if (val > 32767)
+      val = 32767;
+    if (val < -32768)
+      val = -32768;
+
+    data[i] = linear2alaw((int16_t)val);
   }
 
   return G711_BYTES;
@@ -290,7 +341,7 @@ int audio_io_play_g711(const unsigned char *data, int len) {
 
   for (int i = 0; i < PCM_SAMPLES; i++) {
     float x = alaw2linear(data[i]);
-    x *= s_spk_volume;
+    // x *= s_spk_volume; // Remove old volume scaling or simplify
     frame.pcm[i] = (int16_t)x;
   }
 
@@ -368,7 +419,14 @@ esp_err_t audio_io_init(void) {
   /************* JITTER BUFFER *************/
   s_jb_queue = xQueueCreate(JB_FRAMES, sizeof(pcm_frame_t));
 
-  ESP_LOGI(TAG, "Audio IO Ready (Natural Voice)");
+  /************* RESAMPLERS *************/
+  esp_err_t ret = resample_init();
+  if (ret != ESP_OK) {
+    ESP_LOGE(TAG, "Failed to initialize resamplers");
+    return ret;
+  }
+
+  ESP_LOGI(TAG, "Audio IO Ready (Standard ESP-ADF Pipeline)");
   return ESP_OK;
 }
 
@@ -397,5 +455,9 @@ esp_err_t audio_io_stop(void) {
     vQueueDelete(s_jb_queue);
     s_jb_queue = NULL;
   }
+
+  // Cleanup resamplers
+  resample_cleanup();
+
   return ESP_OK;
 }
