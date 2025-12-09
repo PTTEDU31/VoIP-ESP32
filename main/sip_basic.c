@@ -1,5 +1,6 @@
 #include "sip_basic.h"
-#include "audio_io.h"
+#include "es7210_to_g711_pipeline.h"
+#include "g711_to_speaker_pipeline.h"
 #include "esp_log.h"
 #include "media_lib_adapter.h"
 #include "media_lib_netif.h"
@@ -24,7 +25,7 @@ static char *get_local_ip() {
 static int send_audio_cb(unsigned char *data, int max_len, void *ctx) {
   (void)ctx; // không dùng đến
 
-  // codec G711A → length = 160 bytes
+  // codec G711A → length = 160 bytes (20ms @ 8kHz)
   int need = 160;
 
   if (max_len < need) {
@@ -32,16 +33,17 @@ static int send_audio_cb(unsigned char *data, int max_len, void *ctx) {
     return 0;
   }
 
-  ESP_LOGD("SIP", "send_audio_cb: requesting %d bytes from audio_io", need);
+  ESP_LOGD("SIP", "send_audio_cb: requesting %d bytes from ES7210 pipeline", need);
 
-  int bytes = audio_io_fill_g711(data, need);
+  // Đọc G.711 data từ ES7210 pipeline
+  int bytes = es7210_g711_pipeline_read(data, need, 50); // 50ms timeout
 
   if (bytes != need) {
     // Không đủ audio → gửi frame silent
     ESP_LOGW("SIP",
              "TX underrun: got %d bytes (need %d) → sending silence frame",
              bytes, need);
-    memset(data, 0xD5, need);
+    memset(data, 0xD5, need); // G.711 A-law silence
     return need;
   }
 
@@ -62,8 +64,16 @@ static int receive_audio_cb(unsigned char *data, int len, void *ctx) {
     return 0;
   }
 
-  // len = 160 bytes g711
-  audio_io_play_g711(data, len);
+  // len = 160 bytes G.711 A-law
+  // Ghi vào speaker pipeline
+  int written = g711_speaker_pipeline_write(data, len, 50); // 50ms timeout
+  
+  if (written != len) {
+    ESP_LOGW("SIP", "RX: wrote %d/%d bytes to speaker pipeline", written, len);
+  } else {
+    ESP_LOGD("SIP", "RX: wrote %d bytes to speaker", written);
+  }
+  
   return len;
 }
 
@@ -97,6 +107,9 @@ static int rtc_event_handler(esp_rtc_event_t evt, void *ctx) {
 
   case ESP_RTC_EVENT_HANGUP:
     ESP_LOGI(TAG, "❌ Call ended");
+    // Stop both pipelines when call ends
+    es7210_g711_pipeline_stop();
+    g711_speaker_pipeline_stop();
     break;
 
   case ESP_RTC_EVENT_ERROR:
@@ -104,11 +117,17 @@ static int rtc_event_handler(esp_rtc_event_t evt, void *ctx) {
     break;
 
   case ESP_RTC_EVENT_AUDIO_SESSION_BEGIN:
-    ESP_LOGI(TAG, "🔊 Audio session START (ignored)");
+    ESP_LOGI(TAG, "🔊 Audio session START - starting pipelines");
+    // Start both pipelines when audio session begins
+    es7210_g711_pipeline_start();
+    g711_speaker_pipeline_start();
     break;
 
   case ESP_RTC_EVENT_AUDIO_SESSION_END:
-    ESP_LOGI(TAG, "🔇 Audio session END (ignored)");
+    ESP_LOGI(TAG, "🔇 Audio session END - stopping pipelines");
+    // Stop both pipelines when audio session ends
+    es7210_g711_pipeline_stop();
+    g711_speaker_pipeline_stop();
     break;
 
   default:
@@ -122,6 +141,15 @@ static int rtc_event_handler(esp_rtc_event_t evt, void *ctx) {
 /* KHỞI TẠO SIP */
 esp_rtc_handle_t sip_basic_start(const char *uri) {
   media_lib_add_default_adapter();
+
+  // Initialize ES7210 to G.711 pipeline
+  ESP_LOGI(TAG, "Initializing ES7210 to G.711 pipeline...");
+  esp_err_t ret = es7210_g711_pipeline_init();
+  if (ret != ESP_OK) {
+    ESP_LOGE(TAG, "Failed to initialize ES7210 pipeline");
+    return NULL;
+  }
+  ESP_LOGI(TAG, "ES7210 pipeline initialized successfully");
 
   static esp_rtc_data_cb_t cb = {
       .send_audio = send_audio_cb,
@@ -150,10 +178,11 @@ esp_rtc_handle_t sip_basic_start(const char *uri) {
 
   if (!h) {
     ESP_LOGE(TAG, "Failed to start SIP");
+    es7210_g711_pipeline_deinit();
     return NULL;
   }
 
-  ESP_LOGI(TAG, "SIP client started");
+  ESP_LOGI(TAG, "SIP client started with ES7210 pipeline");
   return h;
 }
 
@@ -175,6 +204,11 @@ void sip_basic_hangup(esp_rtc_handle_t h) {
 }
 
 void sip_basic_stop(esp_rtc_handle_t h) {
-  if (h)
+  if (h) {
     esp_rtc_service_deinit(h);
+    // Cleanup both pipelines
+    es7210_g711_pipeline_deinit();
+    g711_speaker_pipeline_deinit();
+    ESP_LOGI(TAG, "SIP service and all pipelines stopped");
+  }
 }

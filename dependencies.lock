@@ -88,7 +88,7 @@ dependencies:
       type: service
     version: 0.9.5
   espressif/esp_board_manager:
-    component_hash: 6064763667c875544af8074a0374f776f9f3603a6088dd564e7fd8667d806d77
+    component_hash: 83a8fb28cf3a76db7d2976a03a5c88a811c22d1c95bc0c2a6fc892306961d11a
     dependencies:
     - matches:
       - if: $CONFIG{ESP_BOARD_DEV_AUDIO_CODEC_SUPPORT} == True
@@ -117,7 +117,7 @@ dependencies:
     source:
       registry_url: https://components.espressif.com
       type: service
-    version: 0.4.7
+    version: 0.4.8
   espressif/esp_h264:
     component_hash: 53e10056d88fa91ed668f64d8699c9917e7bb76c750ff69efa1dbeaa968b5dc0
     dependencies:
@@ -264,12 +264,12 @@ dependencies:
       type: service
     version: 0.7.2
   espressif/gmf_core:
-    component_hash: a624f93a2835f5ce94c238f75c465d3fe95b34be80d306c634c3dfda4a39316f
+    component_hash: dbb97c1cadfbbb63790516ca8a3e3735bb487fa66db6704222311a981473990c
     dependencies: []
     source:
       registry_url: https://components.espressif.com/
       type: service
-    version: 0.7.6
+    version: 0.7.8
   espressif/gmf_io:
     component_hash: 2915da1958dc8ff584bd3920a0061b13dfc64b068d3ce68a49597fe5e90bac6f
     dependencies:

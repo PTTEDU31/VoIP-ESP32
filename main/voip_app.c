@@ -15,7 +15,8 @@
 #include "freertos/event_groups.h"
 #include "driver/gpio.h"
 #include "sip_basic.h"
-#include "audio_io.h"
+#include "es7210_to_g711_pipeline.h"
+#include "g711_to_speaker_pipeline.h"
 #if (ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(4, 1, 0))
 #include "esp_netif.h"
 #else
@@ -77,19 +78,14 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base,
 
         xEventGroupSetBits(wifi_event_group, WIFI_CONNECTED_BIT);
 
-        /*************** AUDIO IO INIT *****************/
-        ESP_LOGI(TAG, "[3] Init PDM mic + MAX98357 speaker...");
-        audio_io_init();
-        audio_io_start();
-
-        /*************** SIP INIT *****************/
-        ESP_LOGI(TAG, "[4] Start SIP...");
+        /*************** SIP INIT (Pipelines will be initialized inside) *****************/
+        ESP_LOGI(TAG, "[3] Start SIP with ES7210 and Speaker pipelines...");
         g_sip_handle = sip_basic_start(SIP_URI);
 
         if (!g_sip_handle) {
             ESP_LOGE(TAG, "❌ Failed to start SIP");
         } else {
-            ESP_LOGI(TAG, "✔ SIP service started");
+            ESP_LOGI(TAG, "✔ SIP service started with audio pipelines");
         }
     }
 }
@@ -224,17 +220,30 @@ void app_main(void)
         ESP_ERROR_CHECK(nvs_flash_init());
     }
 
-    ESP_LOGI(TAG, "=== ESP32 VoIP (PDM MIC + MAX98357 SPEAKER) ===");
+    ESP_LOGI(TAG, "=== ESP32 VoIP (ES7210 MIC + MAX98357 SPEAKER) ===");
+
+    /*************** Init GPIO 10 *****************/
+    ESP_LOGI(TAG, "[1] Init GPIO 10 (set HIGH)...");
+    gpio_config_t io_conf_gpio10 = {
+        .pin_bit_mask = (1ULL << 10),
+        .mode = GPIO_MODE_OUTPUT,
+        .pull_up_en = GPIO_PULLUP_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    gpio_config(&io_conf_gpio10);
+    gpio_set_level(10, 1);  // Set HIGH
+    ESP_LOGI(TAG, "GPIO 10 set to HIGH");
 
     /*************** WiFi *****************/
-    ESP_LOGI(TAG, "[1] WiFi init...");
+    ESP_LOGI(TAG, "[2] WiFi init...");
     wifi_init();
 
-    ESP_LOGI(TAG, "[2] Wait IP...");
-    ESP_LOGI(TAG, "Audio and SIP will start automatically when WiFi gets IP...");
+    ESP_LOGI(TAG, "[3] Wait IP...");
+    ESP_LOGI(TAG, "Audio pipelines and SIP will start automatically when WiFi gets IP...");
 
     /*************** GPIO BUTTONS *****************/
-    ESP_LOGI(TAG, "[3] Init GPIO buttons...");
+    ESP_LOGI(TAG, "[4] Init GPIO buttons...");
     gpio_button_init();
     
     xTaskCreate(button_task, "button_task", 4096, NULL, 5, NULL);
