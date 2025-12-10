@@ -184,7 +184,7 @@ static void button_task(void *arg)
                 
                 if (gpio_num == GPIO_ANSWER_1 || gpio_num == GPIO_ANSWER_2) {
                     /* GPIO 0 hoặc 11: Answer */
-                    if (g_sip_handle && !in_call) {
+                    if (g_sip_handle) {
                         ESP_LOGI(TAG, "🟢 Button: Answer (GPIO %lu)", gpio_num);
                         sip_basic_answer(g_sip_handle);
                         // Start audio pipelines
