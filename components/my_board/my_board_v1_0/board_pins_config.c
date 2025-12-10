@@ -30,7 +30,7 @@
 #include "audio_mem.h"
 #include "soc/soc_caps.h"
 
-static const char *TAG = "ESP32_S3_KORVO_2";
+static const char *TAG = "ESP32_S3_CUSTOM_V1_0_BOARD";
 
 esp_err_t get_i2c_pins(i2c_port_t port, i2c_config_t *i2c_config)
 {

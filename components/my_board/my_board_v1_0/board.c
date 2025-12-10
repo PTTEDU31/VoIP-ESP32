@@ -29,6 +29,7 @@
 #include "periph_adc_button.h"
 // #include "esp_lcd_ili9341.h"
 // #include "tca9554.h"
+#include "es7210.h"
 
 static const char *TAG = "AUDIO_BOARD";
 
@@ -60,7 +61,18 @@ audio_hal_handle_t audio_board_adc_init(void)
 audio_hal_handle_t audio_board_codec_init(void)
 {
     audio_hal_codec_config_t audio_codec_cfg = AUDIO_CODEC_DEFAULT_CONFIG();
-    audio_hal_handle_t codec_hal = audio_hal_init(&audio_codec_cfg, &AUDIO_CODEC_MAX98357_DAC_DEFAULT_HANDLE);
+
+    // MAX98357A chỉ là DAC → DECODE
+    audio_codec_cfg.codec_mode = AUDIO_HAL_CODEC_MODE_DECODE;
+
+    // Cấu hình I2S cho DAC
+    audio_codec_cfg.i2s_iface.samples = AUDIO_HAL_16K_SAMPLES;
+    audio_codec_cfg.i2s_iface.bits    = AUDIO_HAL_BIT_LENGTH_16BITS;
+    audio_codec_cfg.i2s_iface.fmt     = AUDIO_HAL_I2S_NORMAL;
+    audio_codec_cfg.i2s_iface.mode    = AUDIO_HAL_MODE_SLAVE; // hoặc MASTER tùy bạn thiết kế
+
+    audio_hal_handle_t codec_hal = audio_hal_init(&audio_codec_cfg,
+                                                  &AUDIO_CODEC_MAX98357_DAC_DEFAULT_HANDLE);
     AUDIO_NULL_CHECK(TAG, codec_hal, return NULL);
     return codec_hal;
 }

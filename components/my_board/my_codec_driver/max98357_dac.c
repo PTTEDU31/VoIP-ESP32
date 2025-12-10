@@ -32,6 +32,24 @@
 
 static const char *TAG = "MAX98357_DAC";
 
+/**
+ * @brief Convert audio_hal_iface_samples_t enum to actual sample rate in Hz
+ */
+static int audio_hal_samples_to_hz(audio_hal_iface_samples_t samples)
+{
+    switch (samples) {
+        case AUDIO_HAL_08K_SAMPLES:  return 8000;
+        case AUDIO_HAL_11K_SAMPLES:  return 11025;
+        case AUDIO_HAL_16K_SAMPLES:  return 16000;
+        case AUDIO_HAL_22K_SAMPLES:  return 22050;
+        case AUDIO_HAL_24K_SAMPLES:  return 24000;
+        case AUDIO_HAL_32K_SAMPLES:  return 32000;
+        case AUDIO_HAL_44K_SAMPLES:  return 44100;
+        case AUDIO_HAL_48K_SAMPLES:  return 48000;
+        default:                     return 0;
+    }
+}
+
 static bool codec_init_flag = false;
 static bool codec_mute_flag = false;
 static int codec_volume = 80; // Default volume 80%
@@ -124,7 +142,7 @@ esp_err_t max98357_dac_config_i2s(audio_hal_codec_mode_t mode, audio_hal_codec_i
     // Log the I2S configuration
     ESP_LOGI(TAG, "I2S Configuration:");
     ESP_LOGI(TAG, "  - Mode: %s", mode == AUDIO_HAL_CODEC_MODE_DECODE ? "DECODE (DAC)" : "ENCODE (ADC)");
-    ESP_LOGI(TAG, "  - Sample Rate: %d Hz", iface->samples);
+    ESP_LOGI(TAG, "  - Sample Rate: %d Hz", audio_hal_samples_to_hz(iface->samples));
     ESP_LOGI(TAG, "  - Bits: %d", iface->bits);
     ESP_LOGI(TAG, "  - Format: %d", iface->fmt);
 

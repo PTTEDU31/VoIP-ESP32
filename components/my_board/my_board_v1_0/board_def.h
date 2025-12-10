@@ -56,7 +56,7 @@
 /**
  * @brief SDCARD Function Definition
  */
-#define FUNC_SDCARD_EN             (1)
+#define FUNC_SDCARD_EN             (0)
 #define SDCARD_OPEN_FILE_NUM_MAX    5
 #define SDCARD_INTR_GPIO            -1
 #define SDCARD_PWR_CTRL             -1
@@ -101,9 +101,9 @@
 /**
  * @brief LCD TOUCH PANEL Function Definition
  */
-#define FUNC_LCD_TOUCH_EN          (1)
+#define FUNC_LCD_TOUCH_EN          (0)
 #define TOUCH_PANEL_SWAP_XY        (0)
-#define TOUCH_PANEL_INVERSE_X      (1)
+#define TOUCH_PANEL_INVERSE_X      (0)
 #define TOUCH_PANEL_INVERSE_Y      (0)
 
 /**
@@ -151,9 +151,9 @@ extern audio_hal_func_t AUDIO_CODEC_ES7210_DEFAULT_HANDLE;
 #define AUDIO_CODEC_DEFAULT_CONFIG(){                   \
         .adc_input  = AUDIO_HAL_ADC_INPUT_LINE1,        \
         .dac_output = AUDIO_HAL_DAC_OUTPUT_ALL,         \
-        .codec_mode = AUDIO_HAL_CODEC_MODE_DECODE,      \
+        .codec_mode = AUDIO_HAL_CODEC_MODE_BOTH,      \
         .i2s_iface = {                                  \
-            .mode = AUDIO_HAL_MODE_MASTER,              \
+            .mode = AUDIO_HAL_MODE_SLAVE,              \
             .fmt = AUDIO_HAL_I2S_NORMAL,                \
             .samples = AUDIO_HAL_16K_SAMPLES,           \
             .bits = AUDIO_HAL_BIT_LENGTH_16BITS,        \
@@ -163,14 +163,14 @@ extern audio_hal_func_t AUDIO_CODEC_ES7210_DEFAULT_HANDLE;
 /**
  * @brief Button Function Definition
  */
-#define FUNC_BUTTON_EN              (1)
-#define INPUT_KEY_NUM               6
+#define FUNC_BUTTON_EN              (0)
+#define INPUT_KEY_NUM               0
 #define BUTTON_VOLUP_ID             0
-#define BUTTON_VOLDOWN_ID           1
-#define BUTTON_SET_ID               2
-#define BUTTON_PLAY_ID              3
-#define BUTTON_MODE_ID              4
-#define BUTTON_REC_ID               5
+#define BUTTON_VOLDOWN_ID           0
+#define BUTTON_SET_ID               0
+#define BUTTON_PLAY_ID              0
+#define BUTTON_MODE_ID              0
+#define BUTTON_REC_ID               0
 
 #define INPUT_KEY_DEFAULT_INFO() {                      \
      {                                                  \
