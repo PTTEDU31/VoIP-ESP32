@@ -202,7 +202,7 @@ esp_err_t audio_io_init(void)
     }
     
     // MIC I2S (16kHz, 16-bit, STEREO from ES7210)
-    i2s_stream_cfg_t mic_i2s_cfg = I2S_STREAM_CFG_DEFAULT_WITH_PARA(CODEC_ADC_I2S_PORT, 16000, 16, AUDIO_STREAM_READER);
+    i2s_stream_cfg_t mic_i2s_cfg = I2S_STREAM_CFG_DEFAULT_WITH_PARA(CODEC_ADC_I2S_PORT, 48000, 16, AUDIO_STREAM_READER);
     mic_i2s_cfg.task_stack = 8192;  // Tăng stack size
     g_mic_i2s = i2s_stream_init(&mic_i2s_cfg);
     if (!g_mic_i2s) {
@@ -214,11 +214,11 @@ esp_err_t audio_io_init(void)
     
     // Resample 16k -> 8k (trực tiếp từ I2S)
     rsp_filter_cfg_t mic_rsp_cfg = DEFAULT_RESAMPLE_FILTER_CONFIG();
-    mic_rsp_cfg.src_rate = 16000;
+    mic_rsp_cfg.src_rate = 48000;
     mic_rsp_cfg.dest_rate = 8000;
     mic_rsp_cfg.src_ch = 2;        // I2S stereo input
     mic_rsp_cfg.dest_ch = 1;       // Output mono cho G711
-    mic_rsp_cfg.complexity = 2;    // Giảm complexity để tiết kiệm RAM
+    mic_rsp_cfg.complexity = 5;    // Giảm complexity để tiết kiệm RAM
     mic_rsp_cfg.task_stack = 12288;  // Tăng stack size cho resample
     g_mic_resample = rsp_filter_init(&mic_rsp_cfg);
     if (!g_mic_resample) {
