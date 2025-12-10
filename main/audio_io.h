@@ -64,6 +64,51 @@ esp_err_t audio_io_spk_stop(void);
  */
 esp_err_t audio_io_write_spk_frame(const uint8_t *buffer, int len);
 
+/**
+ * @brief Audio statistics structure
+ */
+typedef struct {
+    float actual_sample_rate;      // Measured sample rate (Hz)
+    uint32_t total_frames;          // Total frames processed
+    uint32_t bytes_per_second;      // Bytes throughput per second
+    uint32_t avg_frame_interval_ms; // Average time between frames (ms)
+    uint32_t min_frame_interval_ms; // Minimum frame interval
+    uint32_t max_frame_interval_ms; // Maximum frame interval
+    uint32_t queue_usage_percent;   // Current queue usage (%)
+    uint32_t dropped_frames;        // Number of dropped frames
+} audio_stats_t;
+
+/**
+ * @brief Get current MIC audio statistics
+ * 
+ * @param stats: pointer to store statistics
+ * @return ESP_OK on success
+ */
+esp_err_t audio_io_get_mic_stats(audio_stats_t *stats);
+
+/**
+ * @brief Reset MIC audio statistics counters
+ */
+void audio_io_reset_mic_stats(void);
+
+/**
+ * @brief Get SPK queue information
+ * 
+ * @param items_waiting: pointer to store number of items waiting in SPK queue
+ * @param queue_size: pointer to store total SPK queue size
+ * @return ESP_OK on success
+ */
+esp_err_t audio_io_get_spk_queue_info(uint32_t *items_waiting, uint32_t *queue_size);
+
+/**
+ * @brief Get MIC queue information
+ * 
+ * @param items_waiting: pointer to store number of items waiting in MIC queue
+ * @param queue_size: pointer to store total MIC queue size
+ * @return ESP_OK on success
+ */
+esp_err_t audio_io_get_mic_queue_info(uint32_t *items_waiting, uint32_t *queue_size);
+
 #ifdef __cplusplus
 }
 #endif

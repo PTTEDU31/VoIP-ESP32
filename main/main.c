@@ -1,146 +1,108 @@
 /*
- * MIC → 16k → 8k → G711A → G711A DEC → 8k → 16k → SPK
- * ESP-ADF 2.8 + IDF 5.4 | ES7210 + MAX98357A
+ * VoIP ESP32 - MIC Test Application
+ * Test ES7210 microphone capture
  */
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-
 #include "esp_log.h"
 #include "nvs_flash.h"
 #include "driver/gpio.h"
-
-#include "audio_pipeline.h"
-#include "i2s_stream.h"
-#include "filter_resample.h"
-#include "g711_encoder.h"
-#include "g711_decoder.h"
 #include "board.h"
-#include "es7210.h"
+#include "audio_io.h"
 
-static const char *TAG = "VOIP_RESAMPLE";
-
-/**
- * @brief Initialize board GPIO (pull GPIO 10 high)
- */
-static void board_gpio_init(void)
-{
-  gpio_config_t io_conf = {
-      .pin_bit_mask = (1ULL << GPIO_NUM_10),
-      .mode = GPIO_MODE_OUTPUT,
-      .pull_up_en = GPIO_PULLUP_DISABLE,
-      .pull_down_en = GPIO_PULLDOWN_DISABLE,
-      .intr_type = GPIO_INTR_DISABLE,
-  };
-  gpio_config(&io_conf);
-  gpio_set_level(GPIO_NUM_10, 1); // Pull GPIO 10 high
-  ESP_LOGI(TAG, "GPIO 10 pulled high");
-}
+static const char *TAG = "MIC_TEST";
 
 void app_main(void)
 {
-  ESP_LOGI(TAG, "=== VoIP ESP32 | Resample 16k <-> 8k ===");
+    ESP_LOGI(TAG, "=== VoIP ESP32 - MIC Test ===");
 
-  // ---------------- NVS ----------------
-  ESP_ERROR_CHECK(nvs_flash_init());
+    // Initialize NVS
+    esp_err_t ret = nvs_flash_init();
+    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        ret = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(ret);
+    ESP_LOGI(TAG, "✓ NVS initialized");
 
-  // ---------------- GPIO INIT ----------------
-  board_gpio_init();
+    // Configure GPIO 10 (set HIGH)
+    gpio_config_t io_conf = {
+        .pin_bit_mask = (1ULL << 10),
+        .mode = GPIO_MODE_OUTPUT,
+        .pull_up_en = GPIO_PULLUP_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    gpio_config(&io_conf);
+    gpio_set_level(10, 1);
+    ESP_LOGI(TAG, "✓ GPIO 10 set HIGH");
 
-  // ---------------- AUDIO BOARD INIT ----------------
-  audio_board_handle_t board = audio_board_init();
-  AUDIO_NULL_CHECK(TAG, board, return);
+    // Initialize Audio Board (ES7210 + MAX98357)
+    ESP_LOGI(TAG, "Initializing audio board...");
+    audio_board_handle_t board_handle = audio_board_init();
+    
+    if (board_handle == NULL) {
+        ESP_LOGE(TAG, "✗ Failed to initialize audio board");
+        return;
+    }
+    ESP_LOGI(TAG, "✓ Audio board initialized (ES7210 + MAX98357 ready)");
 
-  audio_hal_ctrl_codec(board->adc_hal,
-                       AUDIO_HAL_CODEC_MODE_ENCODE,
-                       AUDIO_HAL_CTRL_START);
+    // Initialize Audio I/O pipelines
+    ESP_LOGI(TAG, "Initializing audio pipelines...");
+    ret = audio_io_init();
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "✗ Failed to initialize audio I/O");
+        return;
+    }
+    ESP_LOGI(TAG, "✓ Audio pipelines initialized");
 
-  es7210_adc_set_gain(ES7210_INPUT_MIC3 | ES7210_INPUT_MIC4, GAIN_24DB);
-  es7210_adc_set_gain(ES7210_INPUT_MIC2 | ES7210_INPUT_MIC1, GAIN_33DB);
+    // Start MIC pipeline
+    ESP_LOGI(TAG, "Starting MIC pipeline...");
+    ret = audio_io_mic_start();
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "✗ Failed to start MIC pipeline");
+        return;
+    }
+    ESP_LOGI(TAG, "✓ MIC pipeline started");
 
-  audio_hal_ctrl_codec(board->audio_hal,
-                       AUDIO_HAL_CODEC_MODE_DECODE,
-                       AUDIO_HAL_CTRL_START);
+    // Start SPK pipeline (loopback test)
+    ESP_LOGI(TAG, "Starting SPK pipeline (loopback)...");
+    ret = audio_io_spk_start();
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "✗ Failed to start SPK pipeline");
+        return;
+    }
+    ESP_LOGI(TAG, "✓ SPK pipeline started");
 
-  ESP_LOGI(TAG, "Audio HAL started (ES7210 + MAX98357A)");
+    ESP_LOGI(TAG, "=== MIC Test Running ===");
+    ESP_LOGI(TAG, "Audio flow: MIC → ES7210 (16k) → Resample (8k) → G711 → Queue → G711 Dec → Resample (16k) → MAX98357 → SPK");
+    ESP_LOGI(TAG, "Speak into the microphone to test loopback...");
 
-  // ---------------- PIPELINE INIT ----------------
-  audio_pipeline_cfg_t pipeline_cfg = DEFAULT_AUDIO_PIPELINE_CONFIG();
-  audio_pipeline_handle_t pipeline = audio_pipeline_init(&pipeline_cfg);
+    ESP_LOGI(TAG, "=== MIC Test Running ===");
+    ESP_LOGI(TAG, "Audio flow: MIC → ES7210 (16k) → Resample (8k) → G711 → Queue → G711 Dec → Resample (16k) → MAX98357 → SPK");
+    ESP_LOGI(TAG, "Speak into the microphone to test loopback...");
 
-  // ELEMENT HANDLES
-  audio_element_handle_t mic_i2s = NULL;
-  audio_element_handle_t rsp_16to8 = NULL;
-  audio_element_handle_t g711a_enc = NULL;
-  audio_element_handle_t g711a_dec = NULL;
-  audio_element_handle_t rsp_8to16 = NULL;
-  audio_element_handle_t spk_i2s = NULL;
+    // Reset statistics
+    audio_io_reset_mic_stats();
 
-  // ---------------- MIC (I2S @ 16 kHz TDM) - ES7210 ----------------
-  // Use default TDM config but modify for MONO mode
-  i2s_stream_cfg_t mic_cfg = I2S_STREAM_CFG_DEFAULT_WITH_PARA(CODEC_ADC_I2S_PORT, 16000, I2S_DATA_BIT_WIDTH_16BIT, AUDIO_STREAM_READER);
-  // Override slot_cfg for MONO instead of default STEREO+4slots
-  mic_cfg.task_stack = -1; // Use default stack size
-  i2s_stream_set_channel_type(&mic_cfg, I2S_CHANNEL_TYPE_RIGHT_LEFT);
-  mic_i2s = i2s_stream_init(&mic_cfg);
-  // ---------------- RESAMPLE 16k → 8k ----------------
-  ESP_LOGI(TAG, "Init resample 16k -> 8k");
-  rsp_filter_cfg_t rsp_cfg_16to8 = DEFAULT_RESAMPLE_FILTER_CONFIG();
-  rsp_cfg_16to8.src_rate = 16000;
-  rsp_cfg_16to8.dest_rate = 8000;
-  rsp_cfg_16to8.src_ch = 2;
-  rsp_cfg_16to8.dest_ch = 1;
-  rsp_16to8 = rsp_filter_init(&rsp_cfg_16to8);
-
-  // ---------------- G711A ENCODER ----------------
-  g711_encoder_cfg_t enc_cfg = DEFAULT_G711_ENCODER_CONFIG();
-  g711a_enc = g711_encoder_init(&enc_cfg);
-
-  // ---------------- G711A DECODER ----------------
-  g711_decoder_cfg_t dec_cfg = DEFAULT_G711_DECODER_CONFIG();
-  g711a_dec = g711_decoder_init(&dec_cfg);
-
-  // ---------------- RESAMPLE 8k → 16k ----------------
-  ESP_LOGI(TAG, "Init resample 8k -> 16k");
-  rsp_filter_cfg_t rsp_cfg_8to16 = DEFAULT_RESAMPLE_FILTER_CONFIG();
-  rsp_cfg_8to16.src_rate = 8000;
-  rsp_cfg_8to16.dest_rate = 16000;
-  rsp_cfg_8to16.src_ch = 1;
-  rsp_cfg_8to16.dest_ch = 1;
-  rsp_8to16 = rsp_filter_init(&rsp_cfg_8to16);
-
-  // ---------------- SPEAKER I2S ----------------
-  i2s_stream_cfg_t spk_cfg = I2S_STREAM_CFG_DEFAULT_WITH_TYLE_AND_CH(I2S_NUM_1, 16000, I2S_DATA_BIT_WIDTH_16BIT, AUDIO_STREAM_WRITER, I2S_SLOT_MODE_MONO);
-  spk_i2s = i2s_stream_init(&spk_cfg);
-
-  // ---------------- REGISTER ELEMENTS ----------------
-  audio_pipeline_register(pipeline, mic_i2s, "mic");
-  audio_pipeline_register(pipeline, rsp_16to8, "r16to8");
-  audio_pipeline_register(pipeline, g711a_enc, "enc");
-  audio_pipeline_register(pipeline, g711a_dec, "dec");
-  audio_pipeline_register(pipeline, rsp_8to16, "r8to16");
-  audio_pipeline_register(pipeline, spk_i2s, "spk");
-
-  // ---------------- LINK PIPELINE ----------------
-  const char *link_tag[] = {
-      "mic",
-      // "r16to8",
-      // "enc",
-      // "dec",
-      // "r8to16",
-      "spk"};
-
-  audio_pipeline_link(pipeline, link_tag, 2);
-
-  ESP_LOGI(TAG, "Pipeline: MIC → 16→8 → ENC → DEC → 8→16 → SPK");
-
-  // ---------------- START PIPELINE ----------------
-  audio_pipeline_run(pipeline);
-
-  // ---------------- LOOP FOREVER ----------------
-  while (1)
-  {
-    // ESP_LOGI(TAG, "RUNNING: MIC → G711A → SPK (with resample)");
-    vTaskDelay(pdMS_TO_TICKS(2000));
-  }
+    // Main loop - monitor status and display statistics
+    int loop_count = 0;
+    while (1) {
+        vTaskDelay(pdMS_TO_TICKS(5000));
+        loop_count++;
+        
+        // Get and display MIC statistics
+        audio_stats_t stats;
+        if (audio_io_get_mic_stats(&stats) == ESP_OK) {
+            ESP_LOGI(TAG, "=== MIC Statistics (Loop %d) ===", loop_count);
+            ESP_LOGI(TAG, "  Sample Rate: %.2f Hz (expected 8000 Hz)", stats.actual_sample_rate);
+            ESP_LOGI(TAG, "  Total Frames: %lu", stats.total_frames);
+            ESP_LOGI(TAG, "  Dropped Frames: %lu", stats.dropped_frames);
+            ESP_LOGI(TAG, "  Throughput: %lu bytes/sec", stats.bytes_per_second);
+            ESP_LOGI(TAG, "  Frame Interval: avg=%lu ms, min=%lu ms, max=%lu ms", 
+                     stats.avg_frame_interval_ms, stats.min_frame_interval_ms, stats.max_frame_interval_ms);
+            ESP_LOGI(TAG, "  Queue Usage: %lu%%", stats.queue_usage_percent);
+        }
+    }
 }
