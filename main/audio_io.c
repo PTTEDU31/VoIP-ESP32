@@ -36,6 +36,20 @@ static QueueHandle_t g_g711_queue = NULL;
 static const int G711_QUEUE_SIZE = 64;  // 64 frame items
 static const int G711_FRAME_SIZE = 160;  // G711 frame size at 8kHz (20ms)
 
+// Throttle logging - only log every 5 seconds
+static uint32_t g_last_q_read_log = 0;
+static uint32_t g_last_q_write_log = 0;
+static const uint32_t LOG_INTERVAL_MS = 5000;  // 5 seconds
+
+static bool should_log(uint32_t *last_log_time) {
+    uint32_t now = esp_log_timestamp();
+    if (now - *last_log_time >= LOG_INTERVAL_MS) {
+        *last_log_time = now;
+        return true;
+    }
+    return false;
+}
+
 /**
  * @brief Queue read function for SPK pipeline
  */
@@ -49,7 +63,14 @@ static int g711_queue_read(audio_element_handle_t el, char *buf, int len, TickTy
     if (xQueueReceive(g_g711_queue, frame, wait_time) == pdTRUE) {
         int frame_len = (len < G711_FRAME_SIZE) ? len : G711_FRAME_SIZE;
         memcpy(buf, frame, frame_len);
-        ESP_LOGD(TAG, "Queue read: %d bytes", frame_len);
+        
+        // Log dữ liệu đọc từ queue - throttled every 5 seconds
+        if (should_log(&g_last_q_read_log)) {
+            ESP_LOGI(TAG, "Q_READ: %d bytes | [0-15]: %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X",
+                frame_len, frame[0], frame[1], frame[2], frame[3], frame[4], frame[5], frame[6], frame[7],
+                frame[8], frame[9], frame[10], frame[11], frame[12], frame[13], frame[14], frame[15]);
+        }
+        
         return frame_len;
     }
     return 0;
@@ -81,7 +102,14 @@ static int g711_queue_write(audio_element_handle_t el, char *buf, int len, TickT
         if (xQueueSend(g_g711_queue, frame, wait_time) == pdTRUE) {
             total_written += frame_len;
             offset += frame_len;
-            ESP_LOGD(TAG, "Queue write: %d bytes (queue items: %d/%d)", frame_len, uxQueueMessagesWaiting(g_g711_queue), G711_QUEUE_SIZE);
+            
+            // Log dữ liệu ghi vào queue - throttled every 5 seconds
+            if (should_log(&g_last_q_write_log)) {
+                ESP_LOGI(TAG, "MIC_CAPTURE: %d bytes | [0-15]: %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X | items: %d/%d",
+                    frame_len, frame[0], frame[1], frame[2], frame[3], frame[4], frame[5], frame[6], frame[7],
+                    frame[8], frame[9], frame[10], frame[11], frame[12], frame[13], frame[14], frame[15],
+                    uxQueueMessagesWaiting(g_g711_queue), G711_QUEUE_SIZE);
+            }
         } else {
             ESP_LOGW(TAG, "Queue full, frame dropped");
             break;
@@ -126,6 +154,7 @@ esp_err_t audio_io_init(void)
     mic_rsp_cfg.dest_rate = 8000;
     mic_rsp_cfg.src_ch = 2;
     mic_rsp_cfg.dest_ch = 1;
+    mic_rsp_cfg.task_stack = 6144;  // Increased stack size
     g_mic_resample = rsp_filter_init(&mic_rsp_cfg);
     if (!g_mic_resample) {
         ESP_LOGE(TAG, "Failed to init MIC resample");
@@ -134,6 +163,7 @@ esp_err_t audio_io_init(void)
     
     // G711A Encoder
     g711_encoder_cfg_t mic_enc_cfg = DEFAULT_G711_ENCODER_CONFIG();
+    mic_enc_cfg.task_stack = 4096;  // Increased stack size
     g_mic_g711_enc = g711_encoder_init(&mic_enc_cfg);
     if (!g_mic_g711_enc) {
         ESP_LOGE(TAG, "Failed to init G711 encoder");
@@ -163,6 +193,7 @@ esp_err_t audio_io_init(void)
     
     // G711A Decoder (input from ringbuffer)
     g711_decoder_cfg_t spk_dec_cfg = DEFAULT_G711_DECODER_CONFIG();
+    spk_dec_cfg.task_stack = 4096;  // Increased stack size
     g_spk_g711_dec = g711_decoder_init(&spk_dec_cfg);
     if (!g_spk_g711_dec) {
         ESP_LOGE(TAG, "Failed to init G711 decoder");
@@ -178,6 +209,7 @@ esp_err_t audio_io_init(void)
     spk_rsp_cfg.dest_rate = 16000;
     spk_rsp_cfg.src_ch = 1;
     spk_rsp_cfg.dest_ch = 1;
+    spk_rsp_cfg.task_stack = 6144;  // Increased stack size
     g_spk_resample = rsp_filter_init(&spk_rsp_cfg);
     if (!g_spk_resample) {
         ESP_LOGE(TAG, "Failed to init SPK resample");

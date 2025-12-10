@@ -14,6 +14,20 @@
 #endif
 static const char *TAG = "SIP_BASIC";
 
+// Throttle logging - only log every 5 seconds
+static uint32_t g_last_tx_log = 0;
+static uint32_t g_last_rx_log = 0;
+static const uint32_t LOG_INTERVAL_MS = 5000;  // 5 seconds
+
+static bool should_log(uint32_t *last_log_time) {
+    uint32_t now = esp_log_timestamp();
+    if (now - *last_log_time >= LOG_INTERVAL_MS) {
+        *last_log_time = now;
+        return true;
+    }
+    return false;
+}
+
 /* Lấy IP để SIP REGISTER */
 static char *get_local_ip() {
   media_lib_ipv4_info_t info;
@@ -47,12 +61,17 @@ static int send_audio_cb(unsigned char *data, int max_len, void *ctx) {
     return need;
   }
 
-  // Log dữ liệu gửi đi (chỉ 8 bytes đầu để tránh spam)
-  ESP_LOGD(
-      "SIP",
-      "TX: sent %d bytes | data[0-7]: %02X %02X %02X %02X %02X %02X %02X %02X",
-      bytes_read, data[0], data[1], data[2], data[3], data[4], data[5], data[6],
-      data[7]);
+  // Log dữ liệu MIC gửi đi - throttled every 5 seconds
+  if (should_log(&g_last_tx_log)) {
+    ESP_LOGI("SIP", "MIC_TX: %d bytes | [0-15]: %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X",
+        bytes_read, data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7],
+        data[8], data[9], data[10], data[11], data[12], data[13], data[14], data[15]);
+    
+    ESP_LOGI("SIP", "        [144-159]: %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X",
+        data[144], data[145], data[146], data[147], data[148], data[149], data[150], data[151],
+        data[152], data[153], data[154], data[155], data[156], data[157], data[158], data[159]);
+  }
+  
   return need;
 }
 
@@ -65,6 +84,17 @@ static int receive_audio_cb(unsigned char *data, int len, void *ctx) {
   }
 
   // len = 160 bytes G.711 A-law
+  // In dữ liệu nhận được - throttled every 5 seconds
+  if (should_log(&g_last_rx_log)) {
+    ESP_LOGI("SIP", "RX: %d bytes | [0-15]: %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X",
+        len, data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7],
+        data[8], data[9], data[10], data[11], data[12], data[13], data[14], data[15]);
+    
+    ESP_LOGI("SIP", "     [144-159]: %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X",
+        data[144], data[145], data[146], data[147], data[148], data[149], data[150], data[151],
+        data[152], data[153], data[154], data[155], data[156], data[157], data[158], data[159]);
+  }
+  
   // Ghi vào speaker pipeline
   esp_err_t ret = audio_io_write_spk_frame(data, len);
   
@@ -142,7 +172,14 @@ static int rtc_event_handler(esp_rtc_event_t evt, void *ctx) {
 esp_rtc_handle_t sip_basic_start(const char *uri) {
   media_lib_add_default_adapter();
 
-  // Note: audio_io_init() is called from voip_app.c, no need to reinitialize here
+  // Initialize audio I/O module
+  ESP_LOGI(TAG, "Initializing Audio I/O...");
+  esp_err_t ret = audio_io_init();
+  if (ret != ESP_OK) {
+    ESP_LOGE(TAG, "Failed to initialize audio I/O");
+    return NULL;
+  }
+  ESP_LOGI(TAG, "Audio I/O initialized successfully");
 
   static esp_rtc_data_cb_t cb = {
       .send_audio = send_audio_cb,
@@ -171,10 +208,11 @@ esp_rtc_handle_t sip_basic_start(const char *uri) {
 
   if (!h) {
     ESP_LOGE(TAG, "Failed to start SIP");
+    audio_io_deinit();
     return NULL;
   }
 
-  ESP_LOGI(TAG, "SIP client started");
+  ESP_LOGI(TAG, "SIP client started with audio I/O");
   return h;
 }
 
@@ -198,7 +236,8 @@ void sip_basic_hangup(esp_rtc_handle_t h) {
 void sip_basic_stop(esp_rtc_handle_t h) {
   if (h) {
     esp_rtc_service_deinit(h);
-    // Note: audio_io_deinit() is managed by voip_app.c, not here
-    ESP_LOGI(TAG, "SIP service stopped");
+    // Cleanup audio I/O module
+    audio_io_deinit();
+    ESP_LOGI(TAG, "SIP service and audio I/O stopped");
   }
 }
