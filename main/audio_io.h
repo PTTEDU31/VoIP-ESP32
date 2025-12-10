@@ -92,6 +92,27 @@ esp_err_t audio_io_get_mic_stats(audio_stats_t *stats);
 void audio_io_reset_mic_stats(void);
 
 /**
+ * @brief Stop all pipelines and clear all buffers
+ * 
+ * This function should be called when ending a call to ensure
+ * all audio buffers are cleared and pipelines are properly stopped.
+ * 
+ * @return ESP_OK on success
+ */
+esp_err_t audio_io_stop_all_and_clear_buffers(void);
+
+/**
+ * @brief Clear all audio buffers without stopping pipelines
+ * 
+ * This function clears all queued audio data and resets noise suppression
+ * state while keeping the pipelines running. Useful for clearing echo
+ * or unwanted audio during an active call.
+ * 
+ * @return ESP_OK on success
+ */
+esp_err_t audio_io_clear_buffers_only(void);
+
+/**
  * @brief Get SPK queue information
  * 
  * @param items_waiting: pointer to store number of items waiting in SPK queue

@@ -136,10 +136,9 @@ static int rtc_event_handler(esp_rtc_event_t evt, void *ctx) {
     break;
 
   case ESP_RTC_EVENT_HANGUP:
-    ESP_LOGI(TAG, "❌ Call ended");
-    // Stop both pipelines when call ends
-    audio_io_mic_stop();
-    audio_io_spk_stop();
+    ESP_LOGI(TAG, "❌ Call ended - clearing all buffers");
+    // Stop both pipelines and clear all buffers when call ends
+    audio_io_stop_all_and_clear_buffers();
     break;
 
   case ESP_RTC_EVENT_ERROR:
@@ -154,10 +153,9 @@ static int rtc_event_handler(esp_rtc_event_t evt, void *ctx) {
     break;
 
   case ESP_RTC_EVENT_AUDIO_SESSION_END:
-    ESP_LOGI(TAG, "🔇 Audio session END - stopping pipelines");
-    // Stop both pipelines when audio session ends
-    audio_io_mic_stop();
-    audio_io_spk_stop();
+    ESP_LOGI(TAG, "🔇 Audio session END - clearing all buffers");
+    // Stop both pipelines and clear all buffers when audio session ends
+    audio_io_stop_all_and_clear_buffers();
     break;
 
   default:

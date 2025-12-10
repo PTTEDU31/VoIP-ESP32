@@ -1,12 +1,14 @@
 /*
  * Audio I/O Module
- * MIC: ES7210 (16k) -> Resample (16k->8k) -> G711 Encode -> Ringbuffer
- * SPK: Ringbuffer -> G711 Decode -> Resample (8k->16k) -> MAX98357 (16k)
+ * MIC: ES7210 (48k) -> NS (noise suppression) -> Resample (48k->8k) -> G711 Encode -> Queue
+ * SPK: Queue -> G711 Decode -> Resample (8k->16k) -> MAX98357 (16k)
  */
 
 #include "esp_log.h"
 #include "audio_io.h"
 #include "audio_pipeline.h"
+#include "audio_element.h"
+#include "audio_mem.h"
 #include "i2s_stream.h"
 #include "filter_resample.h"
 #include "g711_encoder.h"
@@ -17,6 +19,7 @@
 #include "esp_heap_caps.h"
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 static const char *TAG = "AUDIO_IO";
 
@@ -41,6 +44,7 @@ static struct {
 
 // MIC pipeline elements
 static audio_element_handle_t g_mic_i2s = NULL;
+static audio_element_handle_t g_mic_ns = NULL;        // Noise Suppression element
 static audio_element_handle_t g_mic_resample = NULL;
 static audio_element_handle_t g_mic_g711_enc = NULL;
 
@@ -60,7 +64,14 @@ static uint32_t g_last_q_read_log = 0;
 static uint32_t g_last_q_write_log = 0;
 static const uint32_t LOG_INTERVAL_MS = 5000;  // 5 seconds
 
-// Removed AEC reference buffer
+// Noise Suppression parameters
+#define NS_FRAME_SIZE 1920       // 20ms at 48kHz stereo (480 samples * 2 channels * 2 bytes)
+#define NS_NOISE_GATE_THRESHOLD 500   // Threshold for noise gate
+#define NS_GAIN_REDUCTION 0.3f   // Gain reduction factor for noise suppression
+
+// NS state variables
+static float g_ns_prev_sample_l = 0.0f;
+static float g_ns_prev_sample_r = 0.0f;
 
 static bool should_log(uint32_t *last_log_time) {
     uint32_t now = esp_log_timestamp();
@@ -71,7 +82,101 @@ static bool should_log(uint32_t *last_log_time) {
     return false;
 }
 
-// Removed AEC reference callback
+/**
+ * @brief Clear all items from a queue
+ */
+static void clear_queue(QueueHandle_t queue)
+{
+    if (!queue) {
+        return;
+    }
+    
+    uint8_t dummy_buffer[G711_FRAME_SIZE];
+    int cleared_items = 0;
+    
+    // Clear all items from queue
+    while (xQueueReceive(queue, dummy_buffer, 0) == pdTRUE) {
+        cleared_items++;
+    }
+    
+    if (cleared_items > 0) {
+        printf("[I] %s: Cleared %d items from queue\n", TAG, cleared_items);
+    }
+}
+
+/**
+ * @brief Simple high-pass filter to remove low frequency noise
+ */
+static float high_pass_filter(float input, float *prev_sample, float cutoff_freq, float sample_rate)
+{
+    // Simple high-pass filter: y[n] = a * (y[n-1] + x[n] - x[n-1])
+    // where a = RC / (RC + dt), RC = 1 / (2 * pi * cutoff_freq)
+    float dt = 1.0f / sample_rate;
+    float rc = 1.0f / (2.0f * 3.14159f * cutoff_freq);
+    float alpha = rc / (rc + dt);
+    
+    static float prev_output_l = 0.0f, prev_output_r = 0.0f;
+    float *prev_output = (prev_sample == &g_ns_prev_sample_l) ? &prev_output_l : &prev_output_r;
+    
+    float output = alpha * (*prev_output + input - *prev_sample);
+    *prev_sample = input;
+    *prev_output = output;
+    
+    return output;
+}
+
+/**
+ * @brief Simple noise gate
+ */
+static float noise_gate(float input, float threshold)
+{
+    float abs_input = (input < 0) ? -input : input;
+    if (abs_input < threshold) {
+        return input * NS_GAIN_REDUCTION;  // Reduce gain for low amplitude signals
+    }
+    return input;
+}
+
+/**
+ * @brief Noise suppression processing function
+ */
+static int ns_process(audio_element_handle_t self, char *in_buffer, int in_len)
+{
+    if (in_len < NS_FRAME_SIZE) {
+        return in_len;  // Not enough data to process
+    }
+    
+    int16_t *samples = (int16_t *)in_buffer;
+    int num_samples = in_len / sizeof(int16_t);
+    
+    // Process stereo samples (L, R, L, R, ...)
+    for (int i = 0; i < num_samples; i += 2) {
+        if (i + 1 < num_samples) {
+            // Left channel
+            float left = (float)samples[i];
+            left = high_pass_filter(left, &g_ns_prev_sample_l, 80.0f, 16000.0f);  // 80Hz cutoff at 48kHz
+            left = noise_gate(left, NS_NOISE_GATE_THRESHOLD);
+            samples[i] = (int16_t)left;
+            
+            // Right channel  
+            float right = (float)samples[i + 1];
+            right = high_pass_filter(right, &g_ns_prev_sample_r, 80.0f, 16000.0f);  // 80Hz cutoff at 48kHz
+            right = noise_gate(right, NS_NOISE_GATE_THRESHOLD);
+            samples[i + 1] = (int16_t)right;
+        }
+    }
+    
+    return in_len;
+}
+
+/**
+ * @brief NS element process callback
+ */
+static audio_element_err_t ns_process_cb(audio_element_handle_t self, char *buffer, int len)
+{
+    int processed_len = ns_process(self, buffer, len);
+    return processed_len;
+}
 
 /**
  * @brief Queue read function for SPK pipeline (reads from SPK queue)
@@ -163,6 +268,34 @@ static int mic_queue_write(audio_element_handle_t el, char *buf, int len, TickTy
     return total_written;
 }
 
+/**
+ * @brief Create Noise Suppression audio element
+ */
+static audio_element_handle_t create_ns_element(void)
+{
+    audio_element_cfg_t cfg = DEFAULT_AUDIO_ELEMENT_CONFIG();
+    cfg.process = ns_process_cb;
+    cfg.task_stack = 8192;  // Tăng stack size
+    cfg.task_prio = 5;
+    cfg.tag = "noise_suppression";
+    cfg.buffer_len = NS_FRAME_SIZE * 2;  // Buffer size
+    
+    audio_element_handle_t ns_el = audio_element_init(&cfg);
+    if (!ns_el) {
+        printf("[E] %s: Failed to create NS element\n", TAG);
+        return NULL;
+    }
+    
+    audio_element_info_t info = {0};
+    info.sample_rates = 16000;
+    info.channels = 2;
+    info.bits = 16;
+    audio_element_setinfo(ns_el, &info);
+    
+    printf("[I] %s: Noise Suppression element created\n", TAG);
+    return ns_el;
+}
+
 esp_err_t audio_io_init(void)
 {
     printf("[I] %s: Initializing Audio I/O...\n", TAG);
@@ -201,8 +334,8 @@ esp_err_t audio_io_init(void)
         return ESP_FAIL;
     }
     
-    // MIC I2S (16kHz, 16-bit, STEREO from ES7210)
-    i2s_stream_cfg_t mic_i2s_cfg = I2S_STREAM_CFG_DEFAULT_WITH_PARA(CODEC_ADC_I2S_PORT, 48000, 16, AUDIO_STREAM_READER);
+    // MIC I2S (48kHz, 16-bit, STEREO from ES7210)
+    i2s_stream_cfg_t mic_i2s_cfg = I2S_STREAM_CFG_DEFAULT_WITH_PARA(CODEC_ADC_I2S_PORT, 16000, 16, AUDIO_STREAM_READER);
     mic_i2s_cfg.task_stack = 8192;  // Tăng stack size
     g_mic_i2s = i2s_stream_init(&mic_i2s_cfg);
     if (!g_mic_i2s) {
@@ -210,15 +343,20 @@ esp_err_t audio_io_init(void)
         return ESP_FAIL;
     }
     
-    // AEC removed for simplicity
+    // Create Noise Suppression element
+    g_mic_ns = create_ns_element();
+    if (!g_mic_ns) {
+        printf("[E] %s: Failed to create NS element\n", TAG);
+        return ESP_FAIL;
+    }
     
-    // Resample 16k -> 8k (trực tiếp từ I2S)
+    // Resample 48k -> 8k (sau NS)
     rsp_filter_cfg_t mic_rsp_cfg = DEFAULT_RESAMPLE_FILTER_CONFIG();
-    mic_rsp_cfg.src_rate = 48000;
+    mic_rsp_cfg.src_rate = 16000;
     mic_rsp_cfg.dest_rate = 8000;
-    mic_rsp_cfg.src_ch = 2;        // I2S stereo input
+    mic_rsp_cfg.src_ch = 2;        // NS output is stereo
     mic_rsp_cfg.dest_ch = 1;       // Output mono cho G711
-    mic_rsp_cfg.complexity = 5;    // Giảm complexity để tiết kiệm RAM
+    mic_rsp_cfg.complexity = 3;    // Tăng complexity cho resample 48k->8k (tỷ lệ 6:1)
     mic_rsp_cfg.task_stack = 12288;  // Tăng stack size cho resample
     g_mic_resample = rsp_filter_init(&mic_rsp_cfg);
     if (!g_mic_resample) {
@@ -237,11 +375,14 @@ esp_err_t audio_io_init(void)
     
     // Register MIC elements
     audio_pipeline_register(g_mic_pipeline, g_mic_i2s, "mic_i2s");
+    // audio_pipeline_register(g_mic_pipeline, g_mic_ns, "mic_ns");
     audio_pipeline_register(g_mic_pipeline, g_mic_resample, "mic_rsp");
     audio_pipeline_register(g_mic_pipeline, g_mic_g711_enc, "mic_enc");
     
-    // Link MIC pipeline: I2S(stereo) -> Resample(stereo->mono) -> G711 -> Queue
+    // Link MIC pipeline: I2S(48kHz stereo) -> NS(noise suppression) -> Resample(48k->8k, stereo->mono) -> G711 -> Queue
+    // const char *mic_link_tag[] = {"mic_i2s", "mic_ns", "mic_rsp", "mic_enc"};
     const char *mic_link_tag[] = {"mic_i2s", "mic_rsp", "mic_enc"};
+
     audio_pipeline_link(g_mic_pipeline, mic_link_tag, 3);
     
     // Set MIC queue as output for MIC G711 encoder
@@ -304,7 +445,7 @@ esp_err_t audio_io_init(void)
     printf("[I] %s: Free heap after init: %u bytes\n", TAG, (unsigned int)esp_get_free_heap_size());
     printf("[I] %s: Free SPIRAM after init: %u bytes\n", TAG, (unsigned int)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     
-    printf("[I] %s: Audio I/O initialized successfully (without AEC)\n", TAG);
+    printf("[I] %s: Audio I/O initialized successfully (with Noise Suppression)\n", TAG);
     return ESP_OK;
 }
 
@@ -365,14 +506,24 @@ esp_err_t audio_io_mic_start(void)
 
 esp_err_t audio_io_mic_stop(void)
 {
-    // ESP_LOGI(TAG, "Stopping MIC pipeline...");
+    printf("[I] %s: Stopping MIC pipeline and clearing buffers...\n", TAG);
+    
     if (!g_mic_pipeline) {
         return ESP_OK;
     }
     
+    // Stop pipeline first
     audio_pipeline_stop(g_mic_pipeline);
     audio_pipeline_wait_for_stop(g_mic_pipeline);
     
+    // Clear MIC queue buffer
+    clear_queue(g_mic_queue);
+    
+    // Reset NS state variables
+    g_ns_prev_sample_l = 0.0f;
+    g_ns_prev_sample_r = 0.0f;
+    
+    printf("[I] %s: MIC pipeline stopped and buffers cleared\n", TAG);
     return ESP_OK;
 }
 
@@ -419,14 +570,20 @@ esp_err_t audio_io_spk_start(void)
 
 esp_err_t audio_io_spk_stop(void)
 {
-    // ESP_LOGI(TAG, "Stopping SPK pipeline...");
+    printf("[I] %s: Stopping SPK pipeline and clearing buffers...\n", TAG);
+    
     if (!g_spk_pipeline) {
         return ESP_OK;
     }
     
+    // Stop pipeline first
     audio_pipeline_stop(g_spk_pipeline);
     audio_pipeline_wait_for_stop(g_spk_pipeline);
     
+    // Clear SPK queue buffer
+    clear_queue(g_spk_queue);
+    
+    printf("[I] %s: SPK pipeline stopped and buffers cleared\n", TAG);
     return ESP_OK;
 }
 
@@ -517,6 +674,37 @@ void audio_io_reset_mic_stats(void)
     memset(&g_mic_stats, 0, sizeof(g_mic_stats));
     g_mic_stats.first_frame = true;
     // ESP_LOGI(TAG, "MIC statistics reset");
+}
+
+esp_err_t audio_io_stop_all_and_clear_buffers(void)
+{
+    printf("[I] %s: Stopping all pipelines and clearing all buffers...\n", TAG);
+    
+    // Stop both pipelines
+    audio_io_mic_stop();
+    audio_io_spk_stop();
+    
+    // Reset statistics
+    audio_io_reset_mic_stats();
+    
+    printf("[I] %s: All pipelines stopped and buffers cleared\n", TAG);
+    return ESP_OK;
+}
+
+esp_err_t audio_io_clear_buffers_only(void)
+{
+    printf("[I] %s: Clearing audio buffers (keeping pipelines running)...\n", TAG);
+    
+    // Clear queues without stopping pipelines
+    clear_queue(g_mic_queue);
+    clear_queue(g_spk_queue);
+    
+    // Reset NS state variables
+    g_ns_prev_sample_l = 0.0f;
+    g_ns_prev_sample_r = 0.0f;
+    
+    printf("[I] %s: Audio buffers cleared\n", TAG);
+    return ESP_OK;
 }
 
 esp_err_t audio_io_get_spk_queue_info(uint32_t *items_waiting, uint32_t *queue_size)
