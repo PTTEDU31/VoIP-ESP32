@@ -33,6 +33,8 @@
 // #include "esp_lcd_ili9341.h"
 // #include "tca9554.h"
 #include "es7210.h"
+#include "es8311.h"
+#include <stdbool.h>
 
 static const char *TAG = "AUDIO_BOARD";
 
@@ -46,19 +48,22 @@ audio_board_handle_t audio_board_init(void) {
   board_handle =
       (audio_board_handle_t)audio_calloc(1, sizeof(struct audio_board_handle));
   AUDIO_MEM_CHECK(TAG, board_handle, return NULL);
-  board_handle->audio_hal = audio_board_codec_init();
-  board_handle->adc_hal = audio_board_adc_init();
+  // board_handle->audio_hal = audio_board_codec_init();
+  // board_handle->adc_hal = audio_board_adc_init();
+  board_handle->audio_hal = audio_board_adc_init();
+
   return board_handle;
 }
 
 audio_hal_handle_t audio_board_adc_init(void) {
   audio_hal_codec_config_t audio_codec_cfg = AUDIO_CODEC_DEFAULT_CONFIG();
-  audio_codec_cfg.codec_mode = AUDIO_HAL_CODEC_MODE_ENCODE;
+  // audio_codec_cfg.codec_mode = AUDIO_HAL_CODEC_MODE_ENCODE;
   audio_hal_handle_t adc_hal = NULL;
   adc_hal =
-      audio_hal_init(&audio_codec_cfg, &AUDIO_CODEC_ES7210_DEFAULT_HANDLE);
-  es7210_adc_set_gain(ES7210_INPUT_MIC3, GAIN_37_5DB);
-  es7210_adc_set_gain(ES7210_INPUT_MIC1, GAIN_37_5DB);
+      audio_hal_init(&audio_codec_cfg, &AUDIO_CODEC_ES8311_DEFAULT_HANDLE);
+      es8311_set_mic_gain(ES8311_MIC_GAIN_36DB);
+      es8311_codec_set_voice_volume(100);
+      es8311_start(AUDIO_HAL_CODEC_MODE_BOTH);
   AUDIO_NULL_CHECK(TAG, adc_hal, return NULL);
   return adc_hal;
 }
@@ -160,7 +165,7 @@ void *audio_board_lcd_init(esp_periph_set_handle_t set, void *cb) {
   //     .lcd_color_invert = LCD_COLOR_INV,
   // };
   // esp_periph_handle_t periph_lcd = periph_lcd_init(&cfg);
-  // AUDIO_NULL_CHECK(TAG, periph_lcd, return NULL);
+  // AUDIO_NULL_CHECK(TAG, periph_lcd, return NULPL);
   // esp_periph_start(set, periph_lcd);
   // return (void *)periph_lcd_get_panel_handle(periph_lcd);
   return NULL; // LCD not supported in this board version

@@ -7,6 +7,7 @@
 #include "esp_log.h"
 #include "audio_io.h"
 #include "audio_pipeline.h"
+#include "hal/i2s_types.h"
 #include "i2s_stream.h"
 #include "filter_resample.h"
 #include "g711_encoder.h"
@@ -200,9 +201,8 @@ esp_err_t audio_io_init(void)
         return ESP_FAIL;
         return ESP_FAIL;
     }
-    
-    // MIC I2S (16kHz, 16-bit, STEREO from ES7210)
-    i2s_stream_cfg_t mic_i2s_cfg = I2S_STREAM_CFG_DEFAULT_WITH_PARA(CODEC_ADC_I2S_PORT, 16000, 16, AUDIO_STREAM_READER);
+
+    i2s_stream_cfg_t mic_i2s_cfg = I2S_STREAM_CFG_DEFAULT_WITH_TYLE_AND_CH(CODEC_ADC_I2S_PORT, 16000, 16, AUDIO_STREAM_READER,I2S_SLOT_MODE_MONO);
     mic_i2s_cfg.task_stack = 8192;  // Tăng stack size
     g_mic_i2s = i2s_stream_init(&mic_i2s_cfg);
     if (!g_mic_i2s) {
@@ -216,7 +216,7 @@ esp_err_t audio_io_init(void)
     rsp_filter_cfg_t mic_rsp_cfg = DEFAULT_RESAMPLE_FILTER_CONFIG();
     mic_rsp_cfg.src_rate = 16000;
     mic_rsp_cfg.dest_rate = 8000;
-    mic_rsp_cfg.src_ch = 2;        // I2S stereo input
+    mic_rsp_cfg.src_ch = 1;        // I2S stereo input
     mic_rsp_cfg.dest_ch = 1;       // Output mono cho G711
     mic_rsp_cfg.complexity = 2;    // Giảm complexity để tiết kiệm RAM
     mic_rsp_cfg.task_stack = 12288;  // Tăng stack size cho resample
@@ -273,7 +273,7 @@ esp_err_t audio_io_init(void)
     spk_rsp_cfg.src_rate = 8000;
     spk_rsp_cfg.dest_rate = 16000;
     spk_rsp_cfg.src_ch = 1;
-    spk_rsp_cfg.dest_ch = 2;
+    spk_rsp_cfg.dest_ch = 1;
     spk_rsp_cfg.task_stack = 12288;  // Tăng stack size cho SPK resample
     g_spk_resample = rsp_filter_init(&spk_rsp_cfg);
     if (!g_spk_resample) {
@@ -283,7 +283,7 @@ esp_err_t audio_io_init(void)
     
     // SPK I2S (16kHz, 16-bit, mono to MAX98357)
     i2s_stream_cfg_t spk_i2s_cfg = I2S_STREAM_CFG_DEFAULT_WITH_TYLE_AND_CH(
-        CODEC_DAC_I2S_PORT, 16000, I2S_DATA_BIT_WIDTH_16BIT, AUDIO_STREAM_WRITER, I2S_SLOT_MODE_STEREO);
+        CODEC_ADC_I2S_PORT, 16000, I2S_DATA_BIT_WIDTH_16BIT, AUDIO_STREAM_WRITER, I2S_SLOT_MODE_MONO);
     spk_i2s_cfg.task_stack = 8192;  // Tăng stack size cho SPK I2S
     g_spk_i2s = i2s_stream_init(&spk_i2s_cfg);
     if (!g_spk_i2s) {

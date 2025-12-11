@@ -112,22 +112,40 @@
 #define FUNC_AUDIO_CODEC_EN       (1)
 
 /* I2C Configuration */
-#define BOARD_I2C_SDA             GPIO_NUM_18
-#define BOARD_I2C_SCL             GPIO_NUM_8
+// #define BOARD_I2C_SDA             GPIO_NUM_12
+// #define BOARD_I2C_SCL             GPIO_NUM_13
 
-/* ES7210 ADC Configuration - I2S Port 0 */
+
+// /* ES8311 ADC Configuration - I2S Port 0 */
+// #define CODEC_ADC_I2S_PORT        ((i2s_port_t)0)
+// #define CODEC_ADC_BITS_PER_SAMPLE ((i2s_data_bit_width_t)16)  /* 16bit */
+// #define CODEC_ADC_SAMPLE_RATE     (16000) /* 16KHz */
+// #define BOARD_ES8311_MCLK         GPIO_NUM_7
+// #define BOARD_ES8311_LRCK         GPIO_NUM_10
+// #define BOARD_ES8311_SCK          GPIO_NUM_8
+// #define BOARD_ES8311_DIN          GPIO_NUM_9
+// #define BOARD_ES8311_DOUT         GPIO_NUM_11
+
+#define BOARD_I2C_SDA             GPIO_NUM_12
+#define BOARD_I2C_SCL             GPIO_NUM_13
+
+
+/* ES8311 ADC Configuration - I2S Port 0 */
 #define CODEC_ADC_I2S_PORT        ((i2s_port_t)0)
 #define CODEC_ADC_BITS_PER_SAMPLE ((i2s_data_bit_width_t)16)  /* 16bit */
 #define CODEC_ADC_SAMPLE_RATE     (16000) /* 16KHz */
-#define BOARD_ES7210_MCLK         GPIO_NUM_48
-#define BOARD_ES7210_LRCK         GPIO_NUM_21
-#define BOARD_ES7210_SCK          GPIO_NUM_47
-#define BOARD_ES7210_DIN          GPIO_NUM_14
-#define ES7210_MIC_SELECT         (ES7210_INPUT_MIC1  | ES7210_INPUT_MIC3)
+#define BOARD_ES8311_MCLK         GPIO_NUM_7
+#define BOARD_ES8311_LRCK         GPIO_NUM_10
+#define BOARD_ES8311_SCK          GPIO_NUM_8
+#define BOARD_ES8311_DIN          GPIO_NUM_9
+#define BOARD_ES8311_DOUT         GPIO_NUM_11
+#define ES8311_MCLK_SOURCE           (1)   /* 0 From MCLK of esp32   1 From BCLK */
+
+// #define ES8311_MIC_SELECT         (ES8311_INPUT_MIC1  | ES8311_INPUT_MIC3)
 #define RECORD_HARDWARE_AEC       (true)
 
 /* MAX98357 DAC Configuration - I2S Port 1 */
-#define CODEC_DAC_I2S_PORT        ((i2s_port_t)1)
+#define CODEC_DAC_I2S_PORT        ((i2s_port_t)0)
 #define CODEC_DAC_BITS_PER_SAMPLE ((i2s_data_bit_width_t)16)  /* 16bit */
 #define CODEC_DAC_SAMPLE_RATE     (16000) /* 16KHz */
 #define CODEC_DAC_CHANNELS        (1)     /* Mono */
@@ -136,17 +154,18 @@
 #define BOARD_I2S_DOUT            GPIO_NUM_6
 
 /* Board PA Configuration */
-#define BOARD_PA_GAIN             (0)  /* Power amplifier gain defined by board (dB) */
+#define BOARD_PA_GAIN             (10)  /* Power amplifier gain defined by board (dB) */
 #define HEADPHONE_DETECT          (-1)
-#define PA_ENABLE_GPIO            GPIO_NUM_NC
+#define PA_ENABLE_GPIO            GPIO_NUM_45
 
 /**
  * @brief ADC input data format
  */
-#define AUDIO_ADC_INPUT_CH_FORMAT "RMNM"
+ #define AUDIO_ADC_INPUT_CH_FORMAT "MR"
 
 extern audio_hal_func_t AUDIO_CODEC_MAX98357_DAC_DEFAULT_HANDLE;
-extern audio_hal_func_t AUDIO_CODEC_ES7210_DEFAULT_HANDLE;
+extern audio_hal_func_t AUDIO_CODEC_ES8311_DEFAULT_HANDLE;
+
 
 #define AUDIO_CODEC_DEFAULT_CONFIG(){                   \
         .adc_input  = AUDIO_HAL_ADC_INPUT_LINE1,        \

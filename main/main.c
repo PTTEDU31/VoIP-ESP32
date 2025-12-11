@@ -13,6 +13,30 @@
 
 static const char *TAG = "MIC_TEST";
 
+// Loopback task to transfer MIC data to speaker
+void loopback_task(void *pvParameters)
+{
+    uint8_t frame[160]; // G711 frame size
+    int bytes_read;
+    
+    ESP_LOGI(TAG, "Loopback task started");
+    
+    while (1) {
+        // Read from MIC queue
+        esp_err_t ret = audio_io_read_mic_frame(frame, sizeof(frame), &bytes_read, 100);
+        if (ret == ESP_OK && bytes_read > 0) {
+            // Write to SPK queue
+            ret = audio_io_write_spk_frame(frame, bytes_read);
+            if (ret != ESP_OK) {
+                ESP_LOGW(TAG, "Failed to write to SPK queue");
+            }
+        } else {
+            // Small delay if no data
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+    }
+}
+
 void app_main(void)
 {
     ESP_LOGI(TAG, "=== VoIP ESP32 - MIC Test ===");
@@ -75,9 +99,8 @@ void app_main(void)
     }
     ESP_LOGI(TAG, "✓ SPK pipeline started");
 
-    ESP_LOGI(TAG, "=== MIC Test Running ===");
-    ESP_LOGI(TAG, "Audio flow: MIC → ES7210 (16k) → Resample (8k) → G711 → Queue → G711 Dec → Resample (16k) → MAX98357 → SPK");
-    ESP_LOGI(TAG, "Speak into the microphone to test loopback...");
+    // Start loopback task to transfer MIC data to speaker
+    xTaskCreate(loopback_task, "loopback", 4096, NULL, 5, NULL);
 
     ESP_LOGI(TAG, "=== MIC Test Running ===");
     ESP_LOGI(TAG, "Audio flow: MIC → ES7210 (16k) → Resample (8k) → G711 → Queue → G711 Dec → Resample (16k) → MAX98357 → SPK");

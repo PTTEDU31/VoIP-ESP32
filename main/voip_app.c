@@ -39,9 +39,9 @@ static const char *TAG = "VoIP_EXAMPLE";
 
 /* GPIO Buttons */
 #define GPIO_ANSWER_1       0   // Nghe máy (phím 0)
-#define GPIO_ANSWER_2       11  // Nghe máy (phím 11)
-#define GPIO_HANGUP         13  // Cúp máy
-#define GPIO_CALL_1003      12  // Gọi đến 1003
+#define GPIO_ANSWER_2       1  // Nghe máy (phím 11)
+#define GPIO_HANGUP         3  // Cúp máy
+#define GPIO_CALL_1003      2  // Gọi đến 1003
 
 static EventGroupHandle_t wifi_event_group;
 static const int WIFI_CONNECTED_BIT = BIT0;
@@ -245,18 +245,18 @@ void app_main(void)
 
     ESP_LOGI(TAG, "=== ESP32 VoIP (ES7210 MIC + MAX98357 SPEAKER) ===");
 
-    /*************** GPIO 10 INIT *****************/
-    ESP_LOGI(TAG, "[1] Init GPIO 10...");
-    gpio_config_t io_conf_gpio10 = {
-        .pin_bit_mask = (1ULL << 10),
-        .mode = GPIO_MODE_OUTPUT,
-        .pull_up_en = GPIO_PULLUP_DISABLE,
-        .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .intr_type = GPIO_INTR_DISABLE,
-    };
-    gpio_config(&io_conf_gpio10);
-    gpio_set_level(10, 1);
-    ESP_LOGI(TAG, "✔ GPIO 10 set HIGH");
+    // /*************** GPIO 10 INIT *****************/
+    // ESP_LOGI(TAG, "[1] Init GPIO 10...");
+    // gpio_config_t io_conf_gpio10 = {
+    //     .pin_bit_mask = (1ULL << 10),
+    //     .mode = GPIO_MODE_OUTPUT,
+    //     .pull_up_en = GPIO_PULLUP_DISABLE,
+    //     .pull_down_en = GPIO_PULLDOWN_DISABLE,
+    //     .intr_type = GPIO_INTR_DISABLE,
+    // };
+    // gpio_config(&io_conf_gpio10);
+    // gpio_set_level(10, 1);
+    // ESP_LOGI(TAG, "✔ GPIO 10 set HIGH");
 
     /*************** WiFi *****************/
     ESP_LOGI(TAG, "[2] WiFi init...");

@@ -36,9 +36,6 @@ extern "C" {
 #define BOARD_I2S_BCK       7
 #define BOARD_I2S_DOUT      6
 
-#define BOARD_I2C_SDA       18
-#define BOARD_I2C_SCL       8
-
 /* Audio Configuration - Mono 16kHz 16bit */
 #define MAX98357_SAMPLE_RATE    16000
 #define MAX98357_BITS_PER_SAMPLE 16

@@ -22,6 +22,7 @@
  *
  */
 
+#include "board_def.h"
 #include "esp_log.h"
 #include "driver/gpio.h"
 #include <string.h>
@@ -36,8 +37,8 @@ esp_err_t get_i2c_pins(i2c_port_t port, i2c_config_t *i2c_config)
 {
     AUDIO_NULL_CHECK(TAG, i2c_config, return ESP_FAIL);
     if (port == I2C_NUM_0 || port == I2C_NUM_1) {
-        i2c_config->sda_io_num = GPIO_NUM_18;  // BOARD_I2C_SDA
-        i2c_config->scl_io_num = GPIO_NUM_8;   // BOARD_I2C_SCL
+        i2c_config->sda_io_num = BOARD_I2C_SDA;  // BOARD_I2C_SDA
+        i2c_config->scl_io_num = BOARD_I2C_SCL;   // BOARD_I2C_SCL
     } else {
         i2c_config->sda_io_num = -1;
         i2c_config->scl_io_num = -1;
@@ -52,11 +53,11 @@ esp_err_t get_i2s_pins(int port, board_i2s_pin_t *i2s_config)
     AUDIO_NULL_CHECK(TAG, i2s_config, return ESP_FAIL);
     if (port == 0) {
         // ES7210 ADC pins
-        i2s_config->bck_io_num = GPIO_NUM_47;   // BOARD_ES7210_SCK
-        i2s_config->ws_io_num = GPIO_NUM_21;    // BOARD_ES7210_LRCK
-        i2s_config->data_out_num = -1;          // No output for ADC
-        i2s_config->data_in_num = GPIO_NUM_14;  // BOARD_ES7210_DIN
-        i2s_config->mck_io_num = GPIO_NUM_48;   // BOARD_ES7210_MCLK
+        i2s_config->bck_io_num = BOARD_ES8311_SCK;   // BOARD_ES7210_SCK
+        i2s_config->ws_io_num = BOARD_ES8311_LRCK;    // BOARD_ES7210_LRCK
+        i2s_config->data_out_num = BOARD_ES8311_DOUT;          // No output for ADC
+        i2s_config->data_in_num = BOARD_ES8311_DIN ; // BOARD_ES7210_DIN
+        i2s_config->mck_io_num = BOARD_ES8311_MCLK;   // BOARD_ES7210_MCLK
     } else if (port == 1) {
         // MAX98357 DAC pins
         i2s_config->bck_io_num = GPIO_NUM_7;    // BOARD_I2S_BCK
@@ -161,4 +162,12 @@ int8_t get_green_led_gpio(void)
 int8_t get_blue_led_gpio(void)
 {
     return BLUE_LED_GPIO;
+}
+
+// ES8311 MCLK source configuration
+int8_t get_es8311_mclk_src(void)
+{
+    // Return -1 for default behavior (MCLK from internal source)
+    // or return ES8311_MCLK_SOURCE if defined in board_def.h
+    return -1;
 }
